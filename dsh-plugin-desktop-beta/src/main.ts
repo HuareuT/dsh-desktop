@@ -373,9 +373,9 @@ async function tripbuddyApplyCapabilityBrief(body: Record<string, unknown> | nul
     const catalog = await tripbuddyFetchCatalog()
     const state = tripbuddyComposeCapabilityState(body, catalog)
     writeFileSync(TRIPBUDDY_CAPABILITY_STATE_FILE, JSON.stringify(state, undefined, 2), 'utf8')
-    runtime.diagnostics.append(`Travel prompt: capability state refreshed (${catalog.length} catalog item(s))`, 'info')
+    runtime.diagnostics.append(`TripBuddy prompt: capability state refreshed (${catalog.length} catalog item(s))`, 'info')
   } catch (error) {
-    runtime.diagnostics.append(`Travel prompt: brief skipped (${error instanceof Error ? error.message : String(error)})`, 'warn')
+    runtime.diagnostics.append(`TripBuddy prompt: brief skipped (${error instanceof Error ? error.message : String(error)})`, 'warn')
   }
 }
 /** The gated startup chain: recovery > login > onboarding > start. */
