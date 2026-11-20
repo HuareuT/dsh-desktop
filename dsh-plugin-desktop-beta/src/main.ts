@@ -219,7 +219,7 @@ const TRIPBUDDY_SESSION_FILE = join(home, '.tripbuddy-session.json')
  *  cold start that cannot reach the backend still composes the entitled plugins. */
 const TRIPBUDDY_GRANTS_FILE = join(home, '.tripbuddy-grants.json')
 let tripbuddySessionSnapshot: Record<string, unknown> | undefined
-type TravelSession = { token: string; user: string }
+type TripSession = { token: string; user: string }
 async function tripbuddyRequest(path: string, init: RequestInit): Promise<{ status: number; body: Record<string, unknown> | null }> {
   const response = await fetch(`${TRIPBUDDY_AUTH_BASE}${path}`, { ...init, signal: AbortSignal.timeout(10_000) })
   let body: Record<string, unknown> | null = null
@@ -229,7 +229,7 @@ async function tripbuddyRequest(path: string, init: RequestInit): Promise<{ stat
 /** Boot-time check of a stored session token; fail-closed (unreachable server keeps the gate shut). */
 async function tripbuddyVerifyStoredSession(): Promise<void> {
   tripbuddyLoadSessionSnapshot()
-  let stored: TravelSession | undefined
+  let stored: TripSession | undefined
   try { stored = JSON.parse(readFileSync(TRIPBUDDY_SESSION_FILE, 'utf8')) } catch { return }
   if (!stored || typeof stored.token !== 'string') return
   try {
@@ -324,10 +324,10 @@ process.env.TRIPBUDDY_CAPABILITY_STATE = TRIPBUDDY_CAPABILITY_STATE_FILE
  *  folder so development never writes into the released product's Workspace; the Host reads
  *  this before it creates a Workspace, hence the environment hand-off. */
 process.env.TRIPBUDDY_WORKSPACE_FOLDER = app.isPackaged ? 'TripBuddy' : 'TripBuddy Dev'
-type TravelCatalogItem = { name: string; displayName?: string; summary?: string; latestVersion?: string }
-let tripbuddyCatalogCache: TravelCatalogItem[] | undefined
+type TripCatalogItem = { name: string; displayName?: string; summary?: string; latestVersion?: string }
+let tripbuddyCatalogCache: TripCatalogItem[] | undefined
 /** Market catalog for the brief. Cached: it changes on release cadence, not per session. */
-async function tripbuddyFetchCatalog(): Promise<TravelCatalogItem[]> {
+async function tripbuddyFetchCatalog(): Promise<TripCatalogItem[]> {
   if (tripbuddyCatalogCache !== undefined) return tripbuddyCatalogCache
   try {
     const provider = await fetch(`${TRIPBUDDY_AUTH_BASE}/manifest.json`, { signal: AbortSignal.timeout(4000) })
@@ -337,7 +337,7 @@ async function tripbuddyFetchCatalog(): Promise<TravelCatalogItem[]> {
     const response = await fetch(endpoint, { signal: AbortSignal.timeout(4000) })
     const body = await response.json() as { items?: unknown }
     if (!Array.isArray(body.items)) return []
-    const items: TravelCatalogItem[] = []
+    const items: TripCatalogItem[] = []
     for (const raw of body.items) {
       if (raw === null || typeof raw !== 'object') continue
       const item = raw as Record<string, unknown>
@@ -354,7 +354,7 @@ async function tripbuddyFetchCatalog(): Promise<TravelCatalogItem[]> {
     return items
   } catch { return [] }
 }
-function tripbuddyComposeCapabilityState(body: Record<string, unknown>, catalog: TravelCatalogItem[]): Record<string, unknown> {
+function tripbuddyComposeCapabilityState(body: Record<string, unknown>, catalog: TripCatalogItem[]): Record<string, unknown> {
   const list = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
   return {
     ok: true,
@@ -523,7 +523,7 @@ function tripbuddyEnsureReleaseGates(): void {
     const pkgFile = join(profileDir, 'package.json')
     if (!existsSync(pkgFile)) return
     const pkg = JSON.parse(readFileSync(pkgFile, 'utf8')) as { dependencies?: Record<string, string> }
-    const builtin = new Set(['tb-plugin-travel-account', 'tb-plugin-travel-store'])
+    const builtin = new Set(['tb-plugin-trip-account', 'tb-plugin-trip-store'])
     const deps = Object.keys(pkg.dependencies ?? {})
       .filter((name) => name.startsWith('tb-plugin-') && !builtin.has(name))
     // No early return when deps is empty: a profile with every cloud plugin uninstalled
@@ -1220,7 +1220,7 @@ async function performCommand(input: Record<string, unknown>, type: string, sour
     openControls(input.page as Parameters<typeof openControls>[0]); return
   }
   if (type === 'close-controls') { shellWindow?.close(); return }
-  if (type === 'travel-login') {
+  if (type === 'trip-login') {
     if (typeof input.username !== 'string' || typeof input.password !== 'string' || !input.username.trim() || !input.password) throw new Error('Invalid login request')
     if (tripbuddyLoginBusy) throw new Error(t('正在登录，请稍候。', 'Signing in, please wait.'))
     tripbuddyLoginBusy = true
@@ -1260,7 +1260,7 @@ async function performCommand(input: Record<string, unknown>, type: string, sour
     } finally { tripbuddyLoginBusy = false }
     return
   }
-  if (type === 'travel-logout') {
+  if (type === 'trip-logout') {
     try { rmSync(TRIPBUDDY_SESSION_FILE, { force: true }) } catch { /* best-effort local wipe */ }
     tripbuddyLoggedIn = false
     tripbuddyToken = undefined
@@ -1275,7 +1275,7 @@ async function performCommand(input: Record<string, unknown>, type: string, sour
     openControls('login')
     return
   }
-  if (type === 'travel-refresh-grants') {
+  if (type === 'trip-refresh-grants') {
     // The app center changed what this account may use (installed, deleted, or the admin
     // changed the role). Re-verify so the capability brief the Host renders names the new
     // truth on the next turn, without a restart: the section body is a provider that reads
@@ -1283,7 +1283,7 @@ async function performCommand(input: Record<string, unknown>, type: string, sour
     await tripbuddyVerifyStoredSession()
     return
   }
-  if (type === 'travel-relaunch') {
+  if (type === 'trip-relaunch') {
     // App center: an installed plugin is granted but this Host was composed before the
     // grant, so its gate is still shut. The click itself is the confirmation; go through
     // the normal quit path (not app.exit) so the Host shuts down and the next launch

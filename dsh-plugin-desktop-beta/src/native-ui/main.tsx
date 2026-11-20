@@ -15,7 +15,7 @@ import { hostExitDetail } from '../exit-code.ts'
 import { recoverySupport } from '../recovery-support.ts'
 import './theme.css'
 import { Onboarding } from './onboarding.tsx'
-import { TravelLogin } from './login.tsx'
+import { TripLogin } from './login.tsx'
 
 // TEMP T8 debug: announce module boot, surface any window error via console (captured by main probe).
 console.log('T8 native-ui module booted', location.href)
@@ -78,7 +78,7 @@ function NativePages({ adapter }: { adapter: NextSettingsAdapter }) {
   }, [adapter, busy, state])
   if (!state) return <><DesktopFrame /><main className={page === 'onboarding' ? 'next-onboarding dshNativeContent p-6' : 'dshNativeContent p-6'} data-platform={new URLSearchParams(location.search).get('platform') ?? undefined} data-material="transparent"><Alert><AlertDescription>{t('正在读取桌面状态…', 'Loading Desktop state…')}</AlertDescription></Alert></main></>
   if (page === 'onboarding') return <Onboarding key={state.selected} state={state} locale={locale} bridge={adapter.bridge} />
-  if (page === 'login') return <TravelLogin locale={locale} bridge={adapter.bridge} />
+  if (page === 'login') return <TripLogin locale={locale} bridge={adapter.bridge} />
   if (page === 'create-profile') return <ProfileCreateApp onCancel={() => { void perform({ type: 'close-controls' }) }} onCreate={async name => {
     await adapter.command({ type: 'create', name })
     await adapter.command({ type: 'switch', name })

@@ -47,7 +47,7 @@ function readFailure(error: unknown, fallback: string): string {
   return message === '' ? fallback : message
 }
 
-export function TravelLogin({ bridge, locale }: { bridge: Pick<DesktopBridge, 'command'>; locale: 'zh' | 'en' }) {
+export function TripLogin({ bridge, locale }: { bridge: Pick<DesktopBridge, 'command'>; locale: 'zh' | 'en' }) {
   const t = (zh: string, en: string) => locale === 'zh' ? zh : en
   const userField = useId()
   const passField = useId()
@@ -63,7 +63,7 @@ export function TravelLogin({ bridge, locale }: { bridge: Pick<DesktopBridge, 'c
     setFailure(''); setBusy(true)
     try {
       // The main process performs the network call; the renderer only relays credentials over IPC.
-      await bridge.command({ type: 'travel-login', username, password })
+      await bridge.command({ type: 'trip-login', username, password })
     } catch (error) {
       setFailure(readFailure(error, t('登录失败，请稍后重试。', 'Sign-in failed. Try again in a moment.')))
       setBusy(false)

@@ -8,26 +8,26 @@
  * "no access".
  */
 
-export interface TravelSession {
+export interface TripSession {
   ok: boolean
   user?: { username: string; name?: string; role?: string; plan?: string }
   plugins?: string[]
 }
 
 declare global {
-  interface Window { __travelVerify?: Promise<TravelSession | undefined> }
+  interface Window { __tripVerify?: Promise<TripSession | undefined> }
 }
 
 export const TRIPBUDDY_AUTH_BASE = 'https://work.tipsmuseum.com'
 
-export function tripbuddySharedVerify(): Promise<TravelSession | undefined> {
+export function tripbuddySharedVerify(): Promise<TripSession | undefined> {
   const token = new URLSearchParams(window.location.search).get('tripbuddy_token')
   if (!token) return Promise.resolve(undefined)
-  if (!window.__travelVerify) {
-    window.__travelVerify = fetch(`${TRIPBUDDY_AUTH_BASE}/api/verify?token=${encodeURIComponent(token)}`)
-      .then(response => (response.ok ? (response.json() as Promise<TravelSession>) : undefined))
+  if (!window.__tripVerify) {
+    window.__tripVerify = fetch(`${TRIPBUDDY_AUTH_BASE}/api/verify?token=${encodeURIComponent(token)}`)
+      .then(response => (response.ok ? (response.json() as Promise<TripSession>) : undefined))
       .catch(() => undefined)
   }
-  return window.__travelVerify
+  return window.__tripVerify
 }
 

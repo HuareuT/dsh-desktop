@@ -38,7 +38,7 @@ export function apply(ctx: ClientContext): void {
   }, MarketSettingsTab))
   // TripBuddy (fork, T21): the client is end-user only. The stock market launcher was
   // the admin/debug channel; administration moves to a standalone web console, so the
-  // launcher is no longer registered for anyone. The App Center (tb-plugin-travel-store)
+  // launcher is no longer registered for anyone. The App Center (tb-plugin-trip-store)
   // stays the only user-facing entry and drives the same install operations.
   ctx.slots.inject('shell.overlay', () => ctx.slots.register({
     name: 'shell.overlay',

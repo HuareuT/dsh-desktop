@@ -16,7 +16,7 @@ import {
   desktopBrowserAccessAvailable,
   desktopBrowserAccessEnabled,
 } from '../../../dsh-plugin-desktop/src/desktop-network.ts'
-import { tripbuddySharedVerify } from './travel-auth.ts'
+import { tripbuddySharedVerify } from './trip-auth.ts'
 
 /** Browser view of the Host `dsh-desktop` settings namespace. */
 export interface DesktopShellSettings {
