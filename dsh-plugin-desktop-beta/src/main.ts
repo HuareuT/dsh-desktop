@@ -1519,7 +1519,7 @@ async function restoreCheckpoint(id?: string): Promise<void> {
   recoveryNotice = { tone: 'success', title: t('检查点已恢复', 'Checkpoint restored'),
     body: runtime.safeMode
       ? t('配置和所需插件依赖已恢复。请点击“退出安全模式并重启”使恢复生效。', 'Configuration and required plugin dependencies have been restored. Choose “Exit Safe Mode and Restart” to apply them.')
-      : t('配置和所需插件依赖已恢复。请点击“退出并重启”使恢复生效。', 'Configuration and required plugin dependencies have been restored. Choose “Quit and restart” to apply them.') }
+      : t('配置和所需插件依赖已恢复。请点击“重启应用”使恢复生效。', 'Configuration and required plugin dependencies have been restored. Choose “Restart App” to apply them.') }
   runtime.diagnostics.append(`Recovered checkpoint ${id} for ${runtime.selected}`)
 }
 
@@ -1595,8 +1595,8 @@ async function recoveryAction(input: Record<string, unknown>): Promise<void> {
     if (!runtime.safeMode) await runtime.backend.stop()
     await runtime.recovery.setBundleSelected(runtime.selected, bundle.packageName, enable)
     recoveryNotice = { tone: 'success', title: bundle.packageName, body: enable
-      ? t('插件已重新启用。请点击“退出并重启”使其生效。', 'The plugin is enabled again. Choose “Quit and restart” to apply it.')
-      : t('插件已禁用，安装内容仍然保留。请点击“退出并重启”使其生效。', 'The plugin is disabled and still installed. Choose “Quit and restart” to apply it.') }
+      ? t('插件已重新启用。请点击“重启应用”使其生效。', 'The plugin is enabled again. Choose “Restart App” to apply it.')
+      : t('插件已禁用，安装内容仍然保留。请点击“重启应用”使其生效。', 'The plugin is disabled and still installed. Choose “Restart App” to apply it.') }
     runtime.diagnostics.append(`${enable ? 'Enabled' : 'Disabled'} bundle for ${runtime.selected}`)
     return
   }
