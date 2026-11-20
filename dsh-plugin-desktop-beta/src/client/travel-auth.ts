@@ -31,6 +31,3 @@ export function travelSharedVerify(): Promise<TravelSession | undefined> {
   return window.__travelVerify
 }
 
-export function travelIsSuperAdmin(): Promise<boolean> {
-  return travelSharedVerify().then(data => data?.user?.role === 'super_admin')
-}

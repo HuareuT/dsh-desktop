@@ -406,7 +406,7 @@ function resolveBuiltinPluginsDir(): string {
       if (existsSync(join(candidate, 'builtin-plugins.json'))) return candidate
     } catch { /* a missing root is not an error: try the next one */ }
   }
-  return candidates[0]
+  return candidates[0] ?? ''
 }
 const BUILTIN_PLUGINS_DIR = resolveBuiltinPluginsDir()
 // The Host (and its admin-console bundle) inherits this to locate the built-in plugin
@@ -541,7 +541,8 @@ function travelEnsureReleaseGates(): void {
       const own = join(profileDir, 'node_modules', dep, 'cordis.patch.yml')
       if (existsSync(own)) {
         const hit = readFileSync(own, 'utf8').match(/- id:\s*([A-Za-z0-9._-]+)/)
-        if (hit !== null) id = hit[1]
+        const found = hit?.[1]
+        if (found !== undefined) id = found
       }
       wanted.set(id, env)
     }
@@ -552,14 +553,16 @@ function travelEnsureReleaseGates(): void {
     const kept: string[] = []
     let removed = 0
     for (let index = 0; index < lines.length; index += 1) {
-      const header = /^- id:\s*([A-Za-z0-9._-]+)\s*$/.exec(lines[index])
+      const line = lines[index] ?? ''
+      const header = /^- id:\s*([A-Za-z0-9._-]+)\s*$/.exec(line)
       const body = /^ {2}disabled: !!js "process\.env\.TRAVEL_ENABLE_[A-Z0-9_]+ !== '1'"$/
-      if (header !== null && index + 1 < lines.length && body.test(lines[index + 1]) && !wanted.has(header[1])) {
+      const id = header?.[1]
+      if (id !== undefined && index + 1 < lines.length && body.test(lines[index + 1] ?? '') && !wanted.has(id)) {
         index += 1
         removed += 1
         continue
       }
-      kept.push(lines[index])
+      kept.push(line)
     }
 
     let added = 0
@@ -589,7 +592,7 @@ async function travelStartupChain(): Promise<void> {
     // Wait for the Host before the window: a first run installs the built-in plugins first,
     // and a shell that boots against a Host still on its way lands on the recovery screen.
     try {
-      await travelApplyPluginSecrets(travelToken).catch(() => {})
+      await travelApplyPluginSecrets(travelToken ?? '').catch(() => {})
       await builtinPluginsReady()
       await runtime.start()
     } catch (error) { runtime.diagnostics.append(String(error), 'error') }
@@ -1236,7 +1239,7 @@ async function performCommand(input: Record<string, unknown>, type: string, sour
         // budget runs out before the Host is up. Wait for it instead.
         runtime.busy = true; native.refresh()
         try {
-          await travelApplyPluginSecrets(travelToken).catch(() => {})
+          await travelApplyPluginSecrets(travelToken ?? '').catch(() => {})
           await builtinPluginsReady()
           await runtime.start()
         } catch (error) { runtime.diagnostics.append(String(error), 'error') }

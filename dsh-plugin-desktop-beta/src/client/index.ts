@@ -1,8 +1,7 @@
 /** Compose Next capabilities into the official frontend. */
 import { createElement, useEffect, useState } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
-import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
@@ -10,17 +9,16 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import { installDesktopSettingsStyles } from './desktop-settings-styles.ts'
 import { installSidebarFooterStyles, setSidebarFooterBalanced, setSidebarFooterCompat } from './sidebar-footer-styles.ts'
 import { NextSettingsAdapter } from './settings-adapter.ts'
-import { NextDesktopSettings, NextDesktopActions } from './settings.tsx'
+import { NextDesktopActions } from './settings.tsx'
 import { installWindowStyles } from './styles.ts'
 import { registerDesktopOnboarding } from './onboarding.tsx'
 import './onboarding.css'
 import { registerPluginControls } from './plugin-controls.tsx'
 import { installPluginControlsStyles } from './plugin-controls-styles.ts'
 import { registerComputerUseCommandUi } from './computer-use-command-ui.tsx'
-import { installOfficialComputerUseStyles, registerDesktopSettingsIcon } from './upstream-family.ts'
+import { installOfficialComputerUseStyles } from './upstream-family.ts'
 import { desktopDirectoryPicker, registerDesktopDirectoryPicker } from './directory-picker.ts'
 import { SettingsRequests } from './settings-requests.tsx'
-import { travelIsSuperAdmin } from './travel-auth.ts'
 import type { DesktopSettingsLocaleKey } from '../../../dsh-plugin-desktop/src/client/desktop-settings-locales.ts'
 import { installRendererRecovery } from './renderer-recovery.ts'
 
@@ -70,19 +68,9 @@ export function apply(ctx: Context): void {
       syncSidebarFooterCompat()
       return adapter.desktopSettings.subscribe(syncSidebarFooterCompat)
     }, 'Sync Desktop sidebar footer compatibility setting')
-    const t = ctx.locale.bind('desktop-next')
-    // The settings shell shows our display icon for this section ID: through its icon slot where the release
-    // offers one, otherwise through the shell's Yarn patch, which maps the ID itself.
-    // Travel Buddy: the whole Desktop settings section is super-admin-only (mechanism A,
-    // fail-closed — register nothing when verification fails).
-    void travelIsSuperAdmin().then(superAdmin => {
-      if (!superAdmin) return
-      ctx.slots.inject('settings.section', () => ctx.slots.register({
-        name: 'settings.section', id: 'desktop', order: 100, locale: 'desktop-next', label: () => t('settings'),
-        inject: () => ({ adapter, openPlugins: () => ctx.layout.selectPanel('plugins' as MainPanelId) }),
-      }, DesktopSettings))
-      registerDesktopSettingsIcon?.(ctx, 'desktop')
-    })
+    // Travel Buddy: there is no Desktop settings section. A super admin is not a
+    // second product, so the settings dialog holds the same sections for every
+    // account: Accounts and Models. The restart menu stays as a settings action.
     ctx.slots.inject('settings.action', () => ctx.slots.register({
       name: 'settings.action', id: 'desktop-native-actions', order: 1, locale: 'desktop-next', inject: () => ({ adapter }),
     }, SettingsActions))
@@ -174,10 +162,6 @@ function SafeModeNotice({ t }: PropsLocale<'desktop-next'>) {
     createElement('strong', null, t('safeMode')), createElement('p', null, t('safeModeDetail')),
     createElement('button', { type: 'button', onClick: () => { void window.desktopNext?.command({ type: 'controls', page: 'recovery' }).catch(() => {}) } }, t('recovery')),
   ) : null
-}
-
-function DesktopSettings({ t, adapter, close, openPlugins }: PropsLocale<'desktop-next'> & PropsRuntime<'settings.section'> & { adapter: NextSettingsAdapter; openPlugins(): void }) {
-  return createElement(NextDesktopSettings, { adapter, language: t('language'), onOpenPlugins: () => { openPlugins(); close() } })
 }
 
 function SettingsActions({ t, adapter }: PropsLocale<'desktop-next'> & { adapter: NextSettingsAdapter }) {
