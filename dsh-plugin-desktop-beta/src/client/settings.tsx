@@ -13,7 +13,7 @@ import { NextUpdateSettings } from './updates.tsx'
 export function desktopTranslate(language: string): (key: string) => string {
   const copy = language.startsWith('zh') ? zh : en
   return key => {
-    if (key === 'title') return language.startsWith('zh') ? 'Travel Buddy 设置' : 'Travel Buddy settings'
+    if (key === 'title') return language.startsWith('zh') ? 'TripBuddy 设置' : 'TripBuddy settings'
     if (key === 'presentationTitle') return language.startsWith('zh') ? '窗口外观' : 'Window appearance'
     if (key === 'windowMaterialBody') return language.startsWith('zh') ? '设置窗口背景效果，更改后立即生效。' : 'Set the window background effect. Changes apply immediately.'
     if (key === 'sidebarFooterCompat') return language.startsWith('zh') ? '侧边栏底部图标横向排列' : 'Arrange sidebar footer icons in a row'
@@ -49,7 +49,7 @@ export function NextDesktopSettings({ adapter, language, onOpenPlugins }: { adap
 }
 
 export function NextDesktopActions({ adapter, language }: { adapter: NextSettingsAdapter; language: string }) {
-  // Travel Buddy: every account gets the same actions here - restart only. The
+  // TripBuddy: every account gets the same actions here - restart only. The
   // terminal and the diagnostics export are gone for everyone; they described a
   // second, operator-only product rather than a setting.
   const api = { ...adapter.api, exportDiagnostics: undefined }

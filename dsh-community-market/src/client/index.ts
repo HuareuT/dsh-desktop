@@ -36,7 +36,7 @@ export function apply(ctx: ClientContext): void {
     locale: NS,
     inject: () => ({ readLocale }),
   }, MarketSettingsTab))
-  // Travel Buddy (fork, T21): the client is end-user only. The stock market launcher was
+  // TripBuddy (fork, T21): the client is end-user only. The stock market launcher was
   // the admin/debug channel; administration moves to a standalone web console, so the
   // launcher is no longer registered for anyone. The App Center (tb-plugin-travel-store)
   // stays the only user-facing entry and drives the same install operations.

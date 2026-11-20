@@ -139,10 +139,10 @@ const FILE_SPECIFIC_PAIRS = {
     ['"packageName": "dsh-desktop-next"', '"packageName": "dsh-desktop-beta"'],
   ],
   'src/data-directory.ts': [
-    ["join(userHome, '.dsh')", "join(userHome, '.travel-buddy')"],
+    ["join(userHome, '.dsh')", "join(userHome, '.tripbuddy')"],
   ],
   'tests/data-directory.spec.ts': [
-    ["join(user, '.dsh')", "join(user, '.travel-buddy')"],
+    ["join(user, '.dsh')", "join(user, '.tripbuddy')"],
   ],
   'src/native-ui/onboarding.tsx': [
     ['<span>NEXT</span>', '<span>BETA</span>'],

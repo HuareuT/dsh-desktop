@@ -15,7 +15,7 @@ export function desktopMenu(state: DesktopState, language: string, show: () => v
   // through the recovery assistant and the command bridge, which is where the people who
   // need them already are.
   return [
-    { label: t('打开 Travel Buddy', 'Open Travel Buddy'), click: show },
+    { label: t('打开 TripBuddy', 'Open TripBuddy'), click: show },
     action(t('重新加载界面', 'Reload Interface'), 'reload', state.phase === 'ready'),
     action(t('重启应用', 'Restart App'), 'restart-app'),
     { type: 'separator' },

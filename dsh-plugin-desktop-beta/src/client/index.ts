@@ -68,7 +68,7 @@ export function apply(ctx: Context): void {
       syncSidebarFooterCompat()
       return adapter.desktopSettings.subscribe(syncSidebarFooterCompat)
     }, 'Sync Desktop sidebar footer compatibility setting')
-    // Travel Buddy: there is no Desktop settings section. A super admin is not a
+    // TripBuddy: there is no Desktop settings section. A super admin is not a
     // second product, so the settings dialog holds the same sections for every
     // account: Accounts and Models. The restart menu stays as a settings action.
     ctx.slots.inject('settings.action', () => ctx.slots.register({

@@ -93,7 +93,7 @@ export interface NormalizedRepositoryIdentity {
 
 export interface NormalizedPackageIdentity {
   /** `npm` asks registry.npmjs.org for `name@version`; `https` installs the tarball URL
-   *  directly, which is how Travel Buddy serves its own plugins without npm. */
+   *  directly, which is how TripBuddy serves its own plugins without npm. */
   readonly registry: 'npm' | 'https'
   readonly name: string
   readonly version?: string

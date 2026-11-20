@@ -1,5 +1,5 @@
 /**
- * Shared Travel Buddy session verification.
+ * Shared TripBuddy session verification.
  *
  * Mechanism A gates (admin console, account menu, profile management, desktop
  * settings) each need the verify result; this helper issues ONE request per
@@ -18,13 +18,13 @@ declare global {
   interface Window { __travelVerify?: Promise<TravelSession | undefined> }
 }
 
-export const TRAVEL_AUTH_BASE = 'https://work.tipsmuseum.com'
+export const TRIPBUDDY_AUTH_BASE = 'https://work.tipsmuseum.com'
 
-export function travelSharedVerify(): Promise<TravelSession | undefined> {
-  const token = new URLSearchParams(window.location.search).get('travel_token')
+export function tripbuddySharedVerify(): Promise<TravelSession | undefined> {
+  const token = new URLSearchParams(window.location.search).get('tripbuddy_token')
   if (!token) return Promise.resolve(undefined)
   if (!window.__travelVerify) {
-    window.__travelVerify = fetch(`${TRAVEL_AUTH_BASE}/api/verify?token=${encodeURIComponent(token)}`)
+    window.__travelVerify = fetch(`${TRIPBUDDY_AUTH_BASE}/api/verify?token=${encodeURIComponent(token)}`)
       .then(response => (response.ok ? (response.json() as Promise<TravelSession>) : undefined))
       .catch(() => undefined)
   }

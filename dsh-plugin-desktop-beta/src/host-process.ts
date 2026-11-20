@@ -317,7 +317,7 @@ export class DesktopHostProcess {
     child.stderr?.on('data', (chunk: string) => { this.stderr = (this.stderr + chunk).slice(-MAX_HOST_DIAGNOSTIC_CHARS); this.onLog?.(chunk, 'stderr', child.pid) })
     child.stdout?.setEncoding('utf8')
     child.stdout?.on('data', (chunk: string) => { this.onLog?.(chunk, 'stdout', child.pid) })
-    // Travel Buddy patch: the upstream blind `child.stdout?.pipe(process.stdout)` crashes the
+    // TripBuddy patch: the upstream blind `child.stdout?.pipe(process.stdout)` crashes the
     // Electron main process with EPIPE once its own stdout peer is gone — packaged Windows
     // builds have no console, and dev launches survive their parent shell. Mirror host output
     // only while our stdout is healthy and never let a dead sink take the app down.

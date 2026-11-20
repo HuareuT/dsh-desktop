@@ -52,9 +52,9 @@ function runPackagedNode(path: string, args: readonly string[], timeout: number,
 }
 
 async function verifyFinalArtifacts(result: { outDir: string }): Promise<string[]> {
-  const paths = ['mac/Travel Buddy.app/Contents/MacOS/Travel Buddy', 'mac-arm64/Travel Buddy.app/Contents/MacOS/Travel Buddy',
-    'mac-universal/Travel Buddy.app/Contents/MacOS/Travel Buddy', 'win-unpacked/Travel Buddy.exe', 'linux-unpacked/travel-buddy',
-    'linux-arm64-unpacked/travel-buddy']
+  const paths = ['mac/TripBuddy.app/Contents/MacOS/TripBuddy', 'mac-arm64/TripBuddy.app/Contents/MacOS/TripBuddy',
+    'mac-universal/TripBuddy.app/Contents/MacOS/TripBuddy', 'win-unpacked/TripBuddy.exe', 'linux-unpacked/tripbuddy',
+    'linux-arm64-unpacked/tripbuddy']
   const executables = paths.map(path => join(result.outDir, path)).filter(existsSync)
   if (!executables.length) throw new Error('No packaged Next executable to verify')
   const expectedVersion = expectedNextVersion(desktopRoot)

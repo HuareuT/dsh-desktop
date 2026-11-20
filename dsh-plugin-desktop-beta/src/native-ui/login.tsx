@@ -75,7 +75,7 @@ export function TravelLogin({ bridge, locale }: { bridge: Pick<DesktopBridge, 'c
       <form className="tbLoginCard" onSubmit={submit}>
         <div className="tbLoginHead">
           <span className="tbLoginMark"><PinGlyph /></span>
-          <h1 className="tbLoginTitle">Travel Buddy</h1>
+          <h1 className="tbLoginTitle">TripBuddy</h1>
         </div>
         <div className="tbLoginFields">
           <div className="tbLoginField">

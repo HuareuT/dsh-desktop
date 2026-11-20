@@ -18,7 +18,7 @@ export type DesktopDownloadPlatform = 'darwin' | 'win32'
 
 /** Fixed download endpoints that record one user-confirmed installer download.
  *
- *  They are served by the Travel Buddy backend out of its `desktop/` release directory, keyed by
+ *  They are served by the TripBuddy backend out of its `desktop/` release directory, keyed by
  *  the channel and target-version headers below.
  */
 export const DESKTOP_DOWNLOAD_URLS: Readonly<Record<DesktopDownloadPlatform, string>> = {

@@ -2,7 +2,7 @@ import type { CatalogAdapter, CatalogFetchContext } from '../contracts/types.js'
 import { standardHttpAdapter } from './standard-http.js'
 
 /**
- * Travel Buddy private catalog adapter.
+ * TripBuddy private catalog adapter.
  *
  * Our backend speaks the standard catalog protocol (manifest.json + /v1/plugins),
  * so this adapter delegates to `standardHttpAdapter`. The only difference from a
@@ -13,20 +13,20 @@ import { standardHttpAdapter } from './standard-http.js'
  * partnership adapters keep their endpoints internal.
  */
 
-export const TRAVEL_BUDDY_KEY = 'travel-buddy'
-export const TRAVEL_BUDDY_MANIFEST_URL = 'https://work.tipsmuseum.com/manifest.json'
-export const TRAVEL_BUDDY_ENDPOINT = TRAVEL_BUDDY_MANIFEST_URL
-export const TRAVEL_BUDDY_PROVIDER_ID = 'dev.travelbuddy.market'
+export const TRIPBUDDY_KEY = 'tripbuddy'
+export const TRIPBUDDY_MANIFEST_URL = 'https://work.tipsmuseum.com/manifest.json'
+export const TRIPBUDDY_ENDPOINT = TRIPBUDDY_MANIFEST_URL
+export const TRIPBUDDY_PROVIDER_ID = 'dev.tripbuddy.market'
 /** Version index served next to the catalog: updates are answered here, never from npm. */
-export const TRAVEL_BUDDY_PACKAGE_INDEX_URL = 'https://work.tipsmuseum.com/packages/index.json'
-export const TRAVEL_BUDDY_ADAPTER_ID = 'market.travel-buddy-v1'
+export const TRIPBUDDY_PACKAGE_INDEX_URL = 'https://work.tipsmuseum.com/packages/index.json'
+export const TRIPBUDDY_ADAPTER_ID = 'market.tripbuddy-v1'
 
-export const travelBuddyAdapter: CatalogAdapter = {
-  adapterId: TRAVEL_BUDDY_ADAPTER_ID,
+export const tripbuddyAdapter: CatalogAdapter = {
+  adapterId: TRIPBUDDY_ADAPTER_ID,
   async fetch(queryValue, context) {
     const pinnedContext: CatalogFetchContext = {
       ...context,
-      source: { ...context.source, manifestUrl: TRAVEL_BUDDY_MANIFEST_URL },
+      source: { ...context.source, manifestUrl: TRIPBUDDY_MANIFEST_URL },
     }
     return await standardHttpAdapter.fetch(queryValue, pinnedContext)
   },

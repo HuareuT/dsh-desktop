@@ -1,10 +1,10 @@
 {
   "name": "dsh-plugin-desktop-beta",
-  "version": "1.0.0-beta.3",
+  "version": "1.0.0-beta.4",
   "private": true,
-  "author": "Travel Buddy <support@travelbuddy.app>",
+  "author": "TripBuddy <support@tripbuddy.app>",
   "description": "Desktop Beta integration for the DeepSeek Harness",
-  "desktopName": "travel-buddy.desktop",
+  "desktopName": "tripbuddy.desktop",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -337,8 +337,8 @@
     ]
   },
   "build": {
-    "appId": "com.travelbuddy.desktop",
-    "productName": "Travel Buddy",
+    "appId": "com.tripbuddy.desktop",
+    "productName": "TripBuddy",
     "asar": true,
     "beforeBuild": "./scripts/before-build.ts",
     "beforePack": "./scripts/prepare-pack.ts",
@@ -374,7 +374,7 @@
       }
     ],
     "mac": {
-      "artifactName": "TravelBuddy-${version}-${arch}.${ext}",
+      "artifactName": "TripBuddy-${version}-${arch}.${ext}",
       "target": [
         "dir"
       ],
@@ -386,9 +386,9 @@
           "en",
           "zh_CN"
         ],
-        "NSMicrophoneUsageDescription": "Travel Buddy uses the microphone when you enable a feature that records audio.",
-        "NSAudioCaptureUsageDescription": "Travel Buddy captures screen audio when you request it.",
-        "NSLocalNetworkUsageDescription": "Travel Buddy connects to devices on your local network when you enable network access.",
+        "NSMicrophoneUsageDescription": "TripBuddy uses the microphone when you enable a feature that records audio.",
+        "NSAudioCaptureUsageDescription": "TripBuddy captures screen audio when you request it.",
+        "NSLocalNetworkUsageDescription": "TripBuddy connects to devices on your local network when you enable network access.",
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
         }
@@ -425,7 +425,7 @@
           ]
         }
       ],
-      "artifactName": "TravelBuddy-${version}-${arch}-Portable.${ext}",
+      "artifactName": "TripBuddy-${version}-${arch}-Portable.${ext}",
       "icon": "build/app-icon.ico",
       "extraResources": [
         {
@@ -442,9 +442,9 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "differentialPackage": false,
-      "shortcutName": "Travel Buddy",
+      "shortcutName": "TripBuddy",
       "useZip": false,
-      "artifactName": "TravelBuddy-${version}-${arch}-Setup.${ext}",
+      "artifactName": "TripBuddy-${version}-${arch}-Setup.${ext}",
       "installerIcon": "build/app-icon.ico",
       "uninstallerIcon": "build/app-icon.ico",
       "include": "../dsh-plugin-desktop/build/installer.nsh"
@@ -454,11 +454,11 @@
         "dir"
       ],
       "icon": "build/icons",
-      "artifactName": "TravelBuddy-${version}-${arch}.${ext}",
+      "artifactName": "TripBuddy-${version}-${arch}.${ext}",
       "category": "Development",
-      "synopsis": "Travel Buddy - AI travel assistant desktop (Beta)",
-      "maintainer": "Travel Buddy <support@travelbuddy.app>",
-      "executableName": "travel-buddy",
+      "synopsis": "TripBuddy - AI travel assistant desktop (Beta)",
+      "maintainer": "TripBuddy <support@tripbuddy.app>",
+      "executableName": "tripbuddy",
       "syncDesktopName": true,
       "extraResources": [
         {
@@ -468,7 +468,7 @@
       ]
     },
     "deb": {
-      "packageName": "travel-buddy",
+      "packageName": "tripbuddy",
       "packageCategory": "devel",
       "priority": "optional",
       "depends": [

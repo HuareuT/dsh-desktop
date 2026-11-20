@@ -16,7 +16,7 @@ import {
   desktopBrowserAccessAvailable,
   desktopBrowserAccessEnabled,
 } from '../../../dsh-plugin-desktop/src/desktop-network.ts'
-import { travelSharedVerify } from './travel-auth.ts'
+import { tripbuddySharedVerify } from './travel-auth.ts'
 
 /** Browser view of the Host `dsh-desktop` settings namespace. */
 export interface DesktopShellSettings {
@@ -472,14 +472,14 @@ export function DesktopSettingsSection({
   const [updateCheck, setUpdateCheck] = useState<'idle' | 'checking' | 'failed'>('idle')
   const lanPoll = useRef<AbortController>()
 
-  // Travel Buddy: profile management is an operator-only surface. The section stays
+  // TripBuddy: profile management is an operator-only surface. The section stays
   // hidden unless the signed-in account verifies as super_admin; any error, missing
   // token, or unreachable backend keeps it hidden (fail-closed). Uses the shared
   // window-cached verify so the whole page issues one request per load.
   const [profileManageable, setProfileManageable] = useState(false)
   useEffect(() => {
     let alive = true
-    void travelSharedVerify().then(data => {
+    void tripbuddySharedVerify().then(data => {
       if (alive && data?.user?.role === 'super_admin') setProfileManageable(true)
     })
     return () => { alive = false }

@@ -1,4 +1,4 @@
-# Travel Buddy (T21): the client is end-user only. The stock DSH admin surfaces are
+# TripBuddy (T21): the client is end-user only. The stock DSH admin surfaces are
 # switched off in the shell layer so that a brand-new profile (no user patch yet) is
 # already clean: plugin manager, scheduler, entry customization, the plugin market
 # launcher page, and the super-admin settings pages. Administration lives in a separate
@@ -56,7 +56,7 @@
   disabled: true
 - id: product-analytics
   disabled: true
-# Travel Buddy: the stock `standard` preset with the agent's plugin_manager tool switched
+# TripBuddy: the stock `standard` preset with the agent's plugin_manager tool switched
 # off. That tool lives INSIDE this preset row (dsh-web-app/presets/standard.patch.yml), not
 # on the top-level composition, so a top-level `- id: tool-plugin-manager` patch is a no-op.
 # A patch replaces a row's whole `config`, hence the full copy; regenerate this block when
@@ -180,7 +180,7 @@
           searchTimeoutMs: 60000
       - id: present
         name: '@deepseek-ai/dsh-tool-present'
-      # Travel Buddy: installing is the app center's job, and this tool demanded
+      # TripBuddy: installing is the app center's job, and this tool demanded
       # danger-full-access approval on every call. Do not restore it.
       - id: tool-plugin-manager
         name: '@deepseek-ai/dsh-plugin-manager/tools'

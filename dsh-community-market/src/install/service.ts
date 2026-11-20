@@ -257,7 +257,7 @@ export interface MarketInstallServiceOptions {
   /** Receives bounded package-manager failures for the Desktop persistent log. */
   readonly logFailure?: (message: string) => void
   /**
-   * Travel Buddy: packages installed from a self-hosted tarball URL have no npm
+   * TripBuddy: packages installed from a self-hosted tarball URL have no npm
    * registry to ask about newer versions. This index (served next to the catalog)
    * answers the update check instead, so the whole pipeline stays off npm.
    */
@@ -686,7 +686,7 @@ export class MarketInstallService {
   /** Check one updatable community bundle for newer versions through the official manager's version listing. */
   async checkUpdate(packageName: string, signal: AbortSignal): Promise<MarketInstallationUpdateCheck> {
     const operationSignal = this.operationSignal(signal)
-    // Travel Buddy: self-hosted packages answer from our own index, never npm.
+    // TripBuddy: self-hosted packages answer from our own index, never npm.
     const hosted = await this.hostedUpdateCheck(packageName, operationSignal).catch(() => undefined)
     if (hosted !== undefined) return hosted
     const list = await this.listUpdateVersions(packageName, operationSignal)

@@ -94,7 +94,7 @@ const dshArguments = dshCommandArguments(process.argv, process.platform, process
 if (dshArguments !== undefined) execDshCommand(dshArguments)
 const normalElectronData = join(home, 'electron-user-data')
 privateDirectory(normalElectronData)
-app.setName('Travel Buddy')
+app.setName('TripBuddy')
 // Keep one application owner across normal and safe launches, before switching
 // Chromium storage to the disposable environment.
 app.setPath('userData', normalElectronData)
@@ -145,43 +145,43 @@ let quitting = false
 let onboarding = false
 let onboardingSurfaceActive = false
 let onboardingComputerUse = false
-// Travel Buddy T8 PoC: cloud-verified login gate in front of the whole startup chain.
-let travelLoggedIn = false
-let travelLoginBusy = false
-let travelToken: string | undefined
+// TripBuddy T8 PoC: cloud-verified login gate in front of the whole startup chain.
+let tripbuddyLoggedIn = false
+let tripbuddyLoginBusy = false
+let tripbuddyToken: string | undefined
 /** Set once runtime.start() has been issued, so a post-logout re-login reuses the live host. */
-let travelHostStarted = false
+let tripbuddyHostStarted = false
 /** T13.7: cloud-driven env grants, replacing the hardcoded per-plugin mappings.
  * The login/verify responses carry env_grants: every registry env_key mapped to '1'/'0'
  * for this user (backend envGrantsFor, fail-closed on api_enabled=0). We mirror the map
  * into process.env before host composition so the profile patch gate lines
- * (`disabled: !!js "process.env.TRAVEL_ENABLE_X !== '1'"`) stay backend-driven — adding
+ * (`disabled: !!js "process.env.TRIPBUDDY_ENABLE_X !== '1'"`) stay backend-driven — adding
  * a gated surface is a registry edit, not a desktop release.
  * Fail-closed: an old/missing backend leaves the map empty → all gates shut.
  * The host child inherits this shell's environment (createHost spreads process.env). */
-let travelEnvGrants: Record<string, string> = {}
-const travelAppliedEnvKeys = new Set<string>()
-function travelApplyRoleEnv(): void {
-  for (const key of travelAppliedEnvKeys) delete process.env[key]
-  travelAppliedEnvKeys.clear()
-  for (const [key, value] of Object.entries(travelEnvGrants)) {
+let tripbuddyEnvGrants: Record<string, string> = {}
+const tripbuddyAppliedEnvKeys = new Set<string>()
+function tripbuddyApplyRoleEnv(): void {
+  for (const key of tripbuddyAppliedEnvKeys) delete process.env[key]
+  tripbuddyAppliedEnvKeys.clear()
+  for (const [key, value] of Object.entries(tripbuddyEnvGrants)) {
     process.env[key] = value
-    travelAppliedEnvKeys.add(key)
+    tripbuddyAppliedEnvKeys.add(key)
   }
 }
 /** Asks the backend for per-plugin runtime secrets and hands them to the host process
  *  through the environment. The plugin deletes that variable while composing, so the
  *  Agent (which inherits the host environment) never sees them; business APIs then
  *  require a signature only the plugin can produce. */
-async function travelApplyPluginSecrets(token: string): Promise<void> {
+async function tripbuddyApplyPluginSecrets(token: string): Promise<void> {
   try {
-    const active = travelActiveProfileName()
+    const active = tripbuddyActiveProfileName()
     const manifest = JSON.parse(readFileSync(join(home, 'profiles', active, 'package.json'), 'utf8')) as {
       dependencies?: Record<string, string>
     }
     const installed = Object.keys(manifest.dependencies ?? {}).filter((name) => name.startsWith('tb-plugin-'))
     if (installed.length === 0) return
-    const { status, body } = await travelRequest(
+    const { status, body } = await tripbuddyRequest(
       `/api/plugin-secrets?installed=${encodeURIComponent(installed.join(','))}`,
       { method: 'GET', headers: { authorization: `Bearer ${token}` } }
     )
@@ -190,71 +190,71 @@ async function travelApplyPluginSecrets(token: string): Promise<void> {
       runtime.diagnostics.append('Travel secrets: unavailable (' + String(status) + ')', 'warn')
       return
     }
-    process.env.TRAVEL_PLUGIN_SECRETS = JSON.stringify(secrets)
+    process.env.TRIPBUDDY_PLUGIN_SECRETS = JSON.stringify(secrets)
     runtime.diagnostics.append('Travel secrets: issued for ' + Object.keys(secrets as object).length + ' plugin(s)', 'info')
   } catch (error) {
     runtime.diagnostics.append('Travel secrets: failed (' + String(error) + ')', 'warn')
   }
 }
-function travelActiveProfileName(): string {
+function tripbuddyActiveProfileName(): string {
   try {
     const state = JSON.parse(readFileSync(join(home, 'desktop-next.json'), 'utf8')) as { active?: unknown }
     if (typeof state.active === 'string' && /^[A-Za-z0-9._-]{1,64}$/.test(state.active)) return state.active
   } catch { /* fall through */ }
   return 'tb-profile'
 }
-function travelReadEnvGrants(body: Record<string, unknown> | null): void {
+function tripbuddyReadEnvGrants(body: Record<string, unknown> | null): void {
   const grants = body?.env_grants
   const out: Record<string, string> = {}
   if (grants !== null && typeof grants === 'object' && !Array.isArray(grants)) {
     for (const [key, value] of Object.entries(grants as Record<string, unknown>)) {
-      if (typeof key === 'string' && /^TRAVEL_ENABLE_[A-Z0-9_]{1,40}$/.test(key) && (value === '1' || value === '0')) out[key] = value
+      if (typeof key === 'string' && /^TRIPBUDDY_ENABLE_[A-Z0-9_]{1,40}$/.test(key) && (value === '1' || value === '0')) out[key] = value
     }
   }
-  travelEnvGrants = out
+  tripbuddyEnvGrants = out
 }
-const TRAVEL_AUTH_BASE = 'https://work.tipsmuseum.com'
-const TRAVEL_SESSION_FILE = join(home, '.travel-session.json')
+const TRIPBUDDY_AUTH_BASE = 'https://work.tipsmuseum.com'
+const TRIPBUDDY_SESSION_FILE = join(home, '.tripbuddy-session.json')
 /** Authorization payload of the last successful verify/login, mirrored to disk so a
  *  cold start that cannot reach the backend still composes the entitled plugins. */
-const TRAVEL_GRANTS_FILE = join(home, '.travel-grants.json')
-let travelSessionSnapshot: Record<string, unknown> | undefined
+const TRIPBUDDY_GRANTS_FILE = join(home, '.tripbuddy-grants.json')
+let tripbuddySessionSnapshot: Record<string, unknown> | undefined
 type TravelSession = { token: string; user: string }
-async function travelRequest(path: string, init: RequestInit): Promise<{ status: number; body: Record<string, unknown> | null }> {
-  const response = await fetch(`${TRAVEL_AUTH_BASE}${path}`, { ...init, signal: AbortSignal.timeout(10_000) })
+async function tripbuddyRequest(path: string, init: RequestInit): Promise<{ status: number; body: Record<string, unknown> | null }> {
+  const response = await fetch(`${TRIPBUDDY_AUTH_BASE}${path}`, { ...init, signal: AbortSignal.timeout(10_000) })
   let body: Record<string, unknown> | null = null
   try { body = await response.json() as Record<string, unknown> } catch { /* non-JSON error body */ }
   return { status: response.status, body }
 }
 /** Boot-time check of a stored session token; fail-closed (unreachable server keeps the gate shut). */
-async function travelVerifyStoredSession(): Promise<void> {
-  travelLoadSessionSnapshot()
+async function tripbuddyVerifyStoredSession(): Promise<void> {
+  tripbuddyLoadSessionSnapshot()
   let stored: TravelSession | undefined
-  try { stored = JSON.parse(readFileSync(TRAVEL_SESSION_FILE, 'utf8')) } catch { return }
+  try { stored = JSON.parse(readFileSync(TRIPBUDDY_SESSION_FILE, 'utf8')) } catch { return }
   if (!stored || typeof stored.token !== 'string') return
   try {
-    const { status, body } = await travelRequest(`/api/verify?token=${encodeURIComponent(stored.token)}`, { method: 'GET' })
+    const { status, body } = await tripbuddyRequest(`/api/verify?token=${encodeURIComponent(stored.token)}`, { method: 'GET' })
     if (status === 200 && body?.ok === true) {
-      travelLoggedIn = true; travelToken = stored.token
+      tripbuddyLoggedIn = true; tripbuddyToken = stored.token
       // Host-side plugin guards (call-time entitlement checks) need the session
       // token; the Host child inherits this shell's environment.
-      process.env.TRAVEL_TOKEN = stored.token
-      travelReadEnvGrants(body)
-      travelApplyRoleEnv()
-      travelRememberSession(body)
-      await travelApplyCapabilityBrief(body)
+      process.env.TRIPBUDDY_TOKEN = stored.token
+      tripbuddyReadEnvGrants(body)
+      tripbuddyApplyRoleEnv()
+      tripbuddyRememberSession(body)
+      await tripbuddyApplyCapabilityBrief(body)
       // W16 trace: proves env grants were applied to this shell before Host composition.
-      runtime.diagnostics.append(`Travel auth: stored session restored (env grants: ${Object.keys(travelEnvGrants).length})`, 'info')
+      runtime.diagnostics.append(`Travel auth: stored session restored (env grants: ${Object.keys(tripbuddyEnvGrants).length})`, 'info')
     }
     else runtime.diagnostics.append('Travel auth: stored session rejected', 'info')
   } catch (error) {
     runtime.diagnostics.append(`Travel auth server unreachable during verify: ${String(error)}`, 'warn')
   }
 }
-async function travelPerformLogin(username: string, password: string): Promise<void> {
-  let result: Awaited<ReturnType<typeof travelRequest>>
+async function tripbuddyPerformLogin(username: string, password: string): Promise<void> {
+  let result: Awaited<ReturnType<typeof tripbuddyRequest>>
   try {
-    result = await travelRequest('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) })
+    result = await tripbuddyRequest('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) })
   } catch {
     throw new Error(t('无法连接登录服务，请检查网络后重试。', 'The sign-in service is unreachable. Check your connection and try again.'))
   }
@@ -264,43 +264,43 @@ async function travelPerformLogin(username: string, password: string): Promise<v
   }
   const loginUsername = typeof result.body.user === 'object' && result.body.user !== null && typeof (result.body.user as Record<string, unknown>).username === 'string'
     ? (result.body.user as Record<string, unknown>).username : username
-  travelToken = result.body.token
-  process.env.TRAVEL_TOKEN = result.body.token
-  travelReadEnvGrants(result.body)
-  travelApplyRoleEnv()
-  travelRememberSession(result.body)
-  await travelApplyCapabilityBrief(result.body)
-  try { writeFileSync(TRAVEL_SESSION_FILE, JSON.stringify({ token: result.body.token, user: loginUsername }, undefined, 2)) } catch { /* best effort */ }
+  tripbuddyToken = result.body.token
+  process.env.TRIPBUDDY_TOKEN = result.body.token
+  tripbuddyReadEnvGrants(result.body)
+  tripbuddyApplyRoleEnv()
+  tripbuddyRememberSession(result.body)
+  await tripbuddyApplyCapabilityBrief(result.body)
+  try { writeFileSync(TRIPBUDDY_SESSION_FILE, JSON.stringify({ token: result.body.token, user: loginUsername }, undefined, 2)) } catch { /* best effort */ }
   runtime.diagnostics.append(`Travel auth: user ${username} signed in`, 'info')
 }
 /**
  * T12.1: hand the session token to the web app so client plugins can verify
  * entitlements (per-user plugin visibility) against the cloud themselves.
  */
-function travelMainUrl(): string {
-  if (!travelToken) return APP_URL
-  const base = `${APP_URL}?travel_token=${encodeURIComponent(travelToken)}`
+function tripbuddyMainUrl(): string {
+  if (!tripbuddyToken) return APP_URL
+  const base = `${APP_URL}?tripbuddy_token=${encodeURIComponent(tripbuddyToken)}`
   // A passwordless cold start can outrun the network (proxies drop TLS mid-flight).
   // Hand the renderer the last known good authorization snapshot so plugins compose
   // instead of leaving the user on the bare host page; a later verify refreshes it.
-  if (travelSessionSnapshot === undefined) return base
+  if (tripbuddySessionSnapshot === undefined) return base
   try {
-    return `${base}&travel_session=${encodeURIComponent(JSON.stringify(travelSessionSnapshot))}`
+    return `${base}&tripbuddy_session=${encodeURIComponent(JSON.stringify(tripbuddySessionSnapshot))}`
   } catch {
     return base
   }
 }
 /** Last authorization payload from a successful verify/login, kept on disk so a failed
  *  cold-start verify still composes every plugin the account is entitled to. */
-function travelRememberSession(body: Record<string, unknown> | null): void {
+function tripbuddyRememberSession(body: Record<string, unknown> | null): void {
   if (body === null || body.ok !== true) return
-  travelSessionSnapshot = body
-  try { writeFileSync(TRAVEL_GRANTS_FILE, JSON.stringify(body), 'utf8') } catch { /* best effort */ }
+  tripbuddySessionSnapshot = body
+  try { writeFileSync(TRIPBUDDY_GRANTS_FILE, JSON.stringify(body), 'utf8') } catch { /* best effort */ }
 }
-function travelLoadSessionSnapshot(): void {
+function tripbuddyLoadSessionSnapshot(): void {
   try {
-    const parsed = JSON.parse(readFileSync(TRAVEL_GRANTS_FILE, 'utf8')) as Record<string, unknown>
-    if (parsed !== null && typeof parsed === 'object' && parsed.ok === true) travelSessionSnapshot = parsed
+    const parsed = JSON.parse(readFileSync(TRIPBUDDY_GRANTS_FILE, 'utf8')) as Record<string, unknown>
+    if (parsed !== null && typeof parsed === 'object' && parsed.ok === true) tripbuddySessionSnapshot = parsed
   } catch { /* no snapshot yet */ }
 }
 /** T22: what the account may use, stated in the session prompt itself.
@@ -318,19 +318,19 @@ function travelLoadSessionSnapshot(): void {
  *  the payload on disk (instead of an environment string frozen at login) is what makes
  *  that possible; the path travels through the environment so plugin releases stay free
  *  of cloud URLs. */
-const TRAVEL_CAPABILITY_STATE_FILE = join(home, '.travel-capability.json')
-process.env.TRAVEL_CAPABILITY_STATE = TRAVEL_CAPABILITY_STATE_FILE
-/** Travel: the first-use Workspace folder under the user home. An unpackaged run keeps its own
+const TRIPBUDDY_CAPABILITY_STATE_FILE = join(home, '.tripbuddy-capability.json')
+process.env.TRIPBUDDY_CAPABILITY_STATE = TRIPBUDDY_CAPABILITY_STATE_FILE
+/** TripBuddy: the first-use Workspace folder under the user home. An unpackaged run keeps its own
  *  folder so development never writes into the released product's Workspace; the Host reads
  *  this before it creates a Workspace, hence the environment hand-off. */
-process.env.TRAVEL_WORKSPACE_FOLDER = app.isPackaged ? 'Travel Buddy' : 'Travel Buddy Dev'
+process.env.TRIPBUDDY_WORKSPACE_FOLDER = app.isPackaged ? 'TripBuddy' : 'TripBuddy Dev'
 type TravelCatalogItem = { name: string; displayName?: string; summary?: string; latestVersion?: string }
-let travelCatalogCache: TravelCatalogItem[] | undefined
+let tripbuddyCatalogCache: TravelCatalogItem[] | undefined
 /** Market catalog for the brief. Cached: it changes on release cadence, not per session. */
-async function travelFetchCatalog(): Promise<TravelCatalogItem[]> {
-  if (travelCatalogCache !== undefined) return travelCatalogCache
+async function tripbuddyFetchCatalog(): Promise<TravelCatalogItem[]> {
+  if (tripbuddyCatalogCache !== undefined) return tripbuddyCatalogCache
   try {
-    const provider = await fetch(`${TRAVEL_AUTH_BASE}/manifest.json`, { signal: AbortSignal.timeout(4000) })
+    const provider = await fetch(`${TRIPBUDDY_AUTH_BASE}/manifest.json`, { signal: AbortSignal.timeout(4000) })
     const descriptor = await provider.json() as { transport?: { endpoint?: unknown } }
     const endpoint = descriptor.transport?.endpoint
     if (typeof endpoint !== 'string' || !endpoint.startsWith('https://')) return []
@@ -350,29 +350,29 @@ async function travelFetchCatalog(): Promise<TravelCatalogItem[]> {
         ...(typeof item.latestVersion === 'string' ? { latestVersion: item.latestVersion } : {})
       })
     }
-    travelCatalogCache = items
+    tripbuddyCatalogCache = items
     return items
   } catch { return [] }
 }
-function travelComposeCapabilityState(body: Record<string, unknown>, catalog: TravelCatalogItem[]): Record<string, unknown> {
+function tripbuddyComposeCapabilityState(body: Record<string, unknown>, catalog: TravelCatalogItem[]): Record<string, unknown> {
   const list = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
   return {
     ok: true,
     updatedAt: new Date().toISOString(),
     user: body.user ?? null,
-    profileDir: join(home, 'profiles', travelActiveProfileName()),
+    profileDir: join(home, 'profiles', tripbuddyActiveProfileName()),
     plugins: list(body.plugins),
     disabled: list(body.disabled),
     loaded: list(body.loaded),
     catalog
   }
 }
-async function travelApplyCapabilityBrief(body: Record<string, unknown> | null): Promise<void> {
+async function tripbuddyApplyCapabilityBrief(body: Record<string, unknown> | null): Promise<void> {
   if (body === null || body.ok !== true) return
   try {
-    const catalog = await travelFetchCatalog()
-    const state = travelComposeCapabilityState(body, catalog)
-    writeFileSync(TRAVEL_CAPABILITY_STATE_FILE, JSON.stringify(state, undefined, 2), 'utf8')
+    const catalog = await tripbuddyFetchCatalog()
+    const state = tripbuddyComposeCapabilityState(body, catalog)
+    writeFileSync(TRIPBUDDY_CAPABILITY_STATE_FILE, JSON.stringify(state, undefined, 2), 'utf8')
     runtime.diagnostics.append(`Travel prompt: capability state refreshed (${catalog.length} catalog item(s))`, 'info')
   } catch (error) {
     runtime.diagnostics.append(`Travel prompt: brief skipped (${error instanceof Error ? error.message : String(error)})`, 'warn')
@@ -411,7 +411,7 @@ function resolveBuiltinPluginsDir(): string {
 const BUILTIN_PLUGINS_DIR = resolveBuiltinPluginsDir()
 // The Host (and its admin-console bundle) inherits this to locate the built-in plugin
 // manifest for the "设为内置" action; see tb-plugin-admin-console host routes.
-process.env.TRAVEL_BUILTIN_PLUGINS_DIR = BUILTIN_PLUGINS_DIR
+process.env.TRIPBUDDY_BUILTIN_PLUGINS_DIR = BUILTIN_PLUGINS_DIR
 const BUILTIN_CACHE_DIR = join(home, 'builtin-cache')
 type BuiltinManifestEntry = { name: string, version: string, file: string }
 function runBuiltinPnpm(args: string[], cwd: string, timeoutMs: number): Promise<void> {
@@ -432,7 +432,7 @@ function runBuiltinPnpm(args: string[], cwd: string, timeoutMs: number): Promise
 async function ensureBuiltinPlugins(): Promise<void> {
   let raw: unknown
   try { raw = JSON.parse(readFileSync(join(BUILTIN_PLUGINS_DIR, 'builtin-plugins.json'), 'utf8')) } catch (error) {
-    runtime.diagnostics.append(`Travel builtin: no manifest at ${BUILTIN_PLUGINS_DIR} (${String(error)})`, 'warn')
+    runtime.diagnostics.append(`TripBuddy builtin: no manifest at ${BUILTIN_PLUGINS_DIR} (${String(error)})`, 'warn')
     return
   }
   if (!Array.isArray(raw)) return
@@ -462,8 +462,8 @@ async function ensureBuiltinPlugins(): Promise<void> {
   const drift = entries.some(entry => dependencies[entry.name] !== specOf(entry.file) || !bundles.includes(entry.name))
     || Object.entries(dependencies).some(([dep, spec]) => typeof spec === 'string' && spec.includes('/builtin-cache/') && !wanted.has(dep))
   if (!drift) return
-  runtime.diagnostics.append(`Travel builtin: syncing ${String(entries.length)} built-in plugin(s) into profile ${active}`, 'info')
-  try { mkdirSync(BUILTIN_CACHE_DIR, { recursive: true }) } catch (error) { runtime.diagnostics.append(`Travel builtin: cache directory unavailable: ${String(error)}`, 'warn'); return }
+  runtime.diagnostics.append(`TripBuddy builtin: syncing ${String(entries.length)} built-in plugin(s) into profile ${active}`, 'info')
+  try { mkdirSync(BUILTIN_CACHE_DIR, { recursive: true }) } catch (error) { runtime.diagnostics.append(`TripBuddy builtin: cache directory unavailable: ${String(error)}`, 'warn'); return }
   for (const entry of entries) {
     try {
       copyFileSync(join(BUILTIN_PLUGINS_DIR, entry.file), join(BUILTIN_CACHE_DIR, entry.file))
@@ -471,7 +471,7 @@ async function ensureBuiltinPlugins(): Promise<void> {
       dependencies[entry.name] = specOf(entry.file)
       if (!bundles.includes(entry.name)) bundles.push(entry.name)
       writeFileSync(pkgPath, JSON.stringify(pkg, undefined, 2) + '\n')
-    } catch (error) { runtime.diagnostics.append(`Travel builtin: install ${entry.name} failed: ${String(error)}`, 'warn') }
+    } catch (error) { runtime.diagnostics.append(`TripBuddy builtin: install ${entry.name} failed: ${String(error)}`, 'warn') }
   }
   for (const [dep, spec] of Object.entries(dependencies)) {
     if (typeof spec === 'string' && spec.includes('/builtin-cache/') && !wanted.has(dep)) {
@@ -481,7 +481,7 @@ async function ensureBuiltinPlugins(): Promise<void> {
         const index = bundles.indexOf(dep)
         if (index >= 0) bundles.splice(index, 1)
         writeFileSync(pkgPath, JSON.stringify(pkg, undefined, 2) + '\n')
-      } catch (error) { runtime.diagnostics.append(`Travel builtin: remove ${dep} failed: ${String(error)}`, 'warn') }
+      } catch (error) { runtime.diagnostics.append(`TripBuddy builtin: remove ${dep} failed: ${String(error)}`, 'warn') }
     }
   }
 }
@@ -493,13 +493,13 @@ async function ensureBuiltinPlugins(): Promise<void> {
  */
 function builtinPluginsReady(timeoutMs = 20_000): Promise<void> {
   const settled = ensureBuiltinPlugins().catch(error => {
-    runtime.diagnostics.append(`Travel builtin: sync failed: ${String(error)}`, 'warn')
+    runtime.diagnostics.append(`TripBuddy builtin: sync failed: ${String(error)}`, 'warn')
   })
   return Promise.race([
     settled,
     new Promise<void>(resolveTimeout => {
       const timer = setTimeout(() => {
-        runtime.diagnostics.append(`Travel builtin: sync still running after ${String(timeoutMs)}ms; starting the Host without waiting`, 'warn')
+        runtime.diagnostics.append(`TripBuddy builtin: sync still running after ${String(timeoutMs)}ms; starting the Host without waiting`, 'warn')
         resolveTimeout()
       }, timeoutMs)
       void settled.finally(() => { clearTimeout(timer) })
@@ -512,9 +512,9 @@ function builtinPluginsReady(timeoutMs = 20_000): Promise<void> {
  *    pending_test -> gate shut for everybody, testing -> only the super admin,
  *    released -> whoever the role grants (the backend maps that into env_grants).
  *  Built-ins ship with the app and are never gated here. Idempotent and cheap. */
-function travelEnsureReleaseGates(): void {
+function tripbuddyEnsureReleaseGates(): void {
   try {
-    let active = TRAVEL_PROFILE
+    let active = TRIPBUDDY_PROFILE
     try {
       const state = JSON.parse(readFileSync(join(home, 'desktop-next.json'), 'utf8')) as { active?: unknown }
       if (typeof state.active === 'string' && /^[A-Za-z0-9._-]{1,64}$/.test(state.active)) active = state.active
@@ -536,7 +536,7 @@ function travelEnsureReleaseGates(): void {
     // Desired gate for every installed plugin: id -> env variable.
     const wanted = new Map<string, string>()
     for (const dep of deps) {
-      const env = 'TRAVEL_ENABLE_' + dep.replace(/^tb-plugin-/, '').replace(/[^A-Za-z0-9]/g, '_').toUpperCase()
+      const env = 'TRIPBUDDY_ENABLE_' + dep.replace(/^tb-plugin-/, '').replace(/[^A-Za-z0-9]/g, '_').toUpperCase()
       let id = dep.replace(/^tb-plugin-/, '')
       const own = join(profileDir, 'node_modules', dep, 'cordis.patch.yml')
       if (existsSync(own)) {
@@ -555,7 +555,7 @@ function travelEnsureReleaseGates(): void {
     for (let index = 0; index < lines.length; index += 1) {
       const line = lines[index] ?? ''
       const header = /^- id:\s*([A-Za-z0-9._-]+)\s*$/.exec(line)
-      const body = /^ {2}disabled: !!js "process\.env\.TRAVEL_ENABLE_[A-Z0-9_]+ !== '1'"$/
+      const body = /^ {2}disabled: !!js "process\.env\.TRIPBUDDY_ENABLE_[A-Z0-9_]+ !== '1'"$/
       const id = header?.[1]
       if (id !== undefined && index + 1 < lines.length && body.test(lines[index + 1] ?? '') && !wanted.has(id)) {
         index += 1
@@ -575,24 +575,24 @@ function travelEnsureReleaseGates(): void {
 
     if (added > 0 || removed > 0) {
       writeFileSync(patchFile, kept.join('\n') + '\n', 'utf8')
-      runtime.diagnostics.append(`Travel gates: ${String(added)} added, ${String(removed)} removed in ${active}`, 'info')
+      runtime.diagnostics.append(`TripBuddy gates: ${String(added)} added, ${String(removed)} removed in ${active}`, 'info')
     }
   } catch (error) {
-    runtime.diagnostics.append(`Travel gates: skipped (${error instanceof Error ? error.message : String(error)})`, 'warn')
+    runtime.diagnostics.append(`TripBuddy gates: skipped (${error instanceof Error ? error.message : String(error)})`, 'warn')
   }
 }
 
-async function travelStartupChain(): Promise<void> {
+async function tripbuddyStartupChain(): Promise<void> {
   if (runtime.recoveryMode) { openControls('recovery'); return }
-  if (!travelLoggedIn) { openControls('login'); return }
+  if (!tripbuddyLoggedIn) { openControls('login'); return }
   if (onboarding) { openControls('onboarding'); return }
-  if (!travelHostStarted) {
-    travelHostStarted = true
-    travelEnsureReleaseGates()
+  if (!tripbuddyHostStarted) {
+    tripbuddyHostStarted = true
+    tripbuddyEnsureReleaseGates()
     // Wait for the Host before the window: a first run installs the built-in plugins first,
     // and a shell that boots against a Host still on its way lands on the recovery screen.
     try {
-      await travelApplyPluginSecrets(travelToken ?? '').catch(() => {})
+      await tripbuddyApplyPluginSecrets(tripbuddyToken ?? '').catch(() => {})
       await builtinPluginsReady()
       await runtime.start()
     } catch (error) { runtime.diagnostics.append(String(error), 'error') }
@@ -619,7 +619,7 @@ const crashDumps = join(normalElectronData, 'Crashpad')
 if (ownsInstance) {
   try {
     app.setPath('crashDumps', crashDumps)
-    startCrashReporting(crashReporter, { productName: 'Travel Buddy', version, dsh: dshVersion })
+    startCrashReporting(crashReporter, { productName: 'TripBuddy', version, dsh: dshVersion })
   } catch (error) { console.error('Local crash reporting is unavailable', error) }
 }
 // Finder and Dock launches carry no login-shell exports. Reading them takes one login shell's startup
@@ -632,13 +632,13 @@ const platformView = new DesktopPlatformView(join(root, 'lib', 'preload-platform
   () => language() === 'zh' ? 'zh_CN' : 'en_US', process.platform === 'darwin' || process.platform === 'win32' ? process.platform : null, dshVersion)
 /** The bundled interpreter payload of this CPU: beside the archive when packaged, prepared by `prepare:runtime` in development. */
 const primaryRuntime = join(app.isPackaged ? join(process.resourcesPath, 'runtime') : join(root, '.desktop-build', 'runtime'), process.arch, 'primary-runtime')
-/** Travel: advertise the bundled Python to Host-side plugin drivers (login helpers) that spawn it. */
+/** TripBuddy: advertise the bundled Python to Host-side plugin drivers (login helpers) that spawn it. */
 {
   const bundledPython = join(primaryRuntime, 'dependencies', 'python', process.platform === 'win32' ? 'python.exe' : 'bin/python3')
-  if (existsSync(bundledPython)) process.env.TRAVEL_PYTHON = bundledPython
+  if (existsSync(bundledPython)) process.env.TRIPBUDDY_PYTHON = bundledPython
 }
 /**
- * Travel: seed the product profile on a fresh install.
+ * TripBuddy: seed the product profile on a fresh install.
  *
  * The runtime resolves its active Profile from `<home>/desktop-next.json` at construction time and
  * falls back to the stock `desktop` profile, which carries neither the account gate nor the app
@@ -646,18 +646,18 @@ const primaryRuntime = join(app.isPackaged ? join(process.resourcesPath, 'runtim
  * does not exist yet, so an existing install (or a Profile the operator deliberately selected)
  * keeps its own choice.
  */
-const TRAVEL_PROFILE = 'tb-profile'
+const TRIPBUDDY_PROFILE = 'tb-profile'
 function ensureTravelProfile(): void {
   try {
     const profiles = new NextProfiles(home)
-    if (!existsSync(join(home, 'profiles', TRAVEL_PROFILE, 'package.json'))) {
-      profiles.ensure(TRAVEL_PROFILE)
-      profiles.select(TRAVEL_PROFILE)
+    if (!existsSync(join(home, 'profiles', TRIPBUDDY_PROFILE, 'package.json'))) {
+      profiles.ensure(TRIPBUDDY_PROFILE)
+      profiles.select(TRIPBUDDY_PROFILE)
     }
     // The sign-in gate replaces the upstream first-run wizard. Without this flag a fresh
     // install signs in and then lands on the wizard instead of the Host, so record the
     // profile as onboarded rather than only creating it.
-    try { if (profiles.onboardingRequired(TRAVEL_PROFILE)) profiles.finishOnboarding(TRAVEL_PROFILE) } catch (error) { console.error('Travel profile onboarding seed failed', error) }
+    try { if (profiles.onboardingRequired(TRIPBUDDY_PROFILE)) profiles.finishOnboarding(TRIPBUDDY_PROFILE) } catch (error) { console.error('Travel profile onboarding seed failed', error) }
   } catch (error) {
     // Fall back to the default Profile: a broken seed must never stop the application from opening.
     console.error('Travel profile seed failed', error)
@@ -727,7 +727,7 @@ const runtime = new NextDesktopRuntime({
   },
 })
 if (ownsInstance) runtime.diagnostics.crashDumps = crashDumps
-runtime.diagnostics.append(`Travel: default Workspace folder ${process.env.TRAVEL_WORKSPACE_FOLDER}`, 'info')
+runtime.diagnostics.append(`TripBuddy: default Workspace folder ${process.env.TRIPBUDDY_WORKSPACE_FOLDER}`, 'info')
 const platformLogin = new PlatformLoginWindow({
   BrowserWindow, session: partition => session.fromPartition(partition), host: () => runtime.auth,
   parent: () => mainWindow, title: () => t('登录 DeepSeek', 'Sign in to DeepSeek'), dark: () => nativeTheme.shouldUseDarkColors,
@@ -864,7 +864,7 @@ function createWindow(preload: string, primary = false): BrowserWindow {
   if (primary) settledMainWindowState = restored
   const window = new BrowserWindow({ width: MAIN_WINDOW_WIDTH, height: MAIN_WINDOW_HEIGHT, minWidth: MAIN_WINDOW_MIN_WIDTH, minHeight: MAIN_WINDOW_MIN_HEIGHT,
     ...(restored?.bounds ?? {}),
-    show: false, title: 'Travel Buddy',
+    show: false, title: 'TripBuddy',
     ...(process.platform !== 'darwin' ? { icon: unpackedPath(join(root, 'build', process.platform === 'win32' ? 'app-icon.ico' : 'app-icon.png')) } : {}),
     ...(!primary ? auxiliaryWindowChromeOptions() : {}),
     ...(process.platform === 'win32' && primary ? {
@@ -881,12 +881,12 @@ function createWindow(preload: string, primary = false): BrowserWindow {
     // `DesktopBrowserGuests` issued the lease, and the guest itself never gets the tag.
     webPreferences: { preload: join(root, 'lib', preload), contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: primary },
   })
-  // Travel Buddy: the vendored web app stamps its own suffix ("… — DeepSeek Harness") onto
+  // TripBuddy: the vendored web app stamps its own suffix ("… — DeepSeek Harness") onto
   // document.title; rewrite it in the shell so the window caption stays on-brand.
   if (primary) {
     window.on('page-title-updated', (event, title) => {
       event.preventDefault()
-      window.setTitle(title.replaceAll('DeepSeek Harness', 'Travel Buddy'))
+      window.setTitle(title.replaceAll('DeepSeek Harness', 'TripBuddy'))
     })
   }
   let intervalStart = Date.now()
@@ -963,7 +963,7 @@ function createWindow(preload: string, primary = false): BrowserWindow {
 
 function openSettings(page: DesktopSettingsPage = 'general'): void {
   if (quitting) return
-  if (!travelLoggedIn) { openControls('login'); return }
+  if (!tripbuddyLoggedIn) { openControls('login'); return }
   if (onboarding) { openControls('onboarding'); return }
   if (runtime.recoveryMode || runtime.state().phase === 'error') { openControls('recovery'); return }
   pendingSettings = page
@@ -1015,7 +1015,7 @@ function openControls(page: 'general' | 'profiles' | 'create-profile' | 'tools' 
 function openMain(): void {
   if (quitting || confirmingDataDirectory) return
   if (runtime.recoveryMode || runtime.state().phase === 'error') { openControls('recovery'); return }
-  if (!travelLoggedIn) { openControls('login'); return }
+  if (!tripbuddyLoggedIn) { openControls('login'); return }
   if (onboarding) { openControls('onboarding'); return }
   if (mainWindow && !mainWindow.isDestroyed()) { show(mainWindow); return }
   mainWindow = createWindow('preload-app.cjs', true)
@@ -1080,7 +1080,7 @@ function failRenderer(owner: BrowserWindow, error: unknown): void {
 async function loadMainDocument(owner: BrowserWindow, cause: Exclude<DesktopNavigationCause, 'page'>): Promise<void> {
   const pending = { owner, cause }
   pendingNavigation = pending
-  try { await owner.loadURL(travelMainUrl()) } catch (error) {
+  try { await owner.loadURL(tripbuddyMainUrl()) } catch (error) {
     if (quitting || owner.isDestroyed() || mainWindow !== owner) return
     const failure = error as { code?: string; errno?: number }
     if (failure?.code === 'ERR_ABORTED' || failure?.errno === -3) return
@@ -1133,7 +1133,7 @@ function raiseDialogOwner(): BrowserWindow | undefined {
 
 async function confirmed(message: string, detail = t('将停止当前 Host，正在运行的任务会被中断。', 'This stops the current Host and interrupts running tasks.')): Promise<boolean> {
   const owner = raiseDialogOwner()
-  const options = { type: 'question' as const, title: 'Travel Buddy', message, detail,
+  const options = { type: 'question' as const, title: 'TripBuddy', message, detail,
     buttons: [t('继续', 'Continue'), t('取消', 'Cancel')], defaultId: 1, cancelId: 1 }
   const result = await (owner === undefined ? dialog.showMessageBox(options) : dialog.showMessageBox(owner, options))
   return result.response === 0 && !quitting
@@ -1149,7 +1149,7 @@ async function chooseAgain(purpose: ProgramDirectoryPurpose, overlap: ProgramDir
 /** Say where Profile repair saved the previous configuration before the relaunch opens Desktop setup. */
 async function announceRepair(backup: string): Promise<void> {
   const owner = raiseDialogOwner()
-  const options = { type: 'info' as const, title: 'Travel Buddy', message: t('Profile 已修复', 'Profile repaired'),
+  const options = { type: 'info' as const, title: 'TripBuddy', message: t('Profile 已修复', 'Profile repaired'),
     detail: t(`修复前的配置已备份到：\n${backup}\n\n应用将重启并打开设置向导，请重新选择插件市场、远程控制等功能。如需撤销修复，可在恢复助手的“快速恢复”页恢复修复前的配置。`,
       `The previous configuration was backed up to:\n${backup}\n\nThe app will restart and open the setup wizard, where you can choose Market, remote control and other features again. To undo the repair, restore the previous configuration from Quick recovery in the recovery assistant.`),
     buttons: [t('重启', 'Restart'), t('在文件夹中显示', 'Show in Folder')], defaultId: 0, cancelId: 0 }
@@ -1174,7 +1174,7 @@ async function promptAvailableUpdate(): Promise<void> {
   const owner = raiseDialogOwner()
   const options = {
     type: 'info' as const,
-    title: 'Travel Buddy',
+    title: 'TripBuddy',
     message: updateLabel(snapshot, windowsLanguage),
     buttons: [manual ? t('前往下载', 'Open download page') : t('下载更新', 'Download update'), t('稍后', 'Later')],
     defaultId: 0,
@@ -1222,31 +1222,31 @@ async function performCommand(input: Record<string, unknown>, type: string, sour
   if (type === 'close-controls') { shellWindow?.close(); return }
   if (type === 'travel-login') {
     if (typeof input.username !== 'string' || typeof input.password !== 'string' || !input.username.trim() || !input.password) throw new Error('Invalid login request')
-    if (travelLoginBusy) throw new Error(t('正在登录，请稍候。', 'Signing in, please wait.'))
-    travelLoginBusy = true
+    if (tripbuddyLoginBusy) throw new Error(t('正在登录，请稍候。', 'Signing in, please wait.'))
+    tripbuddyLoginBusy = true
     try {
-      await travelPerformLogin(input.username.trim(), input.password)
-      travelLoggedIn = true
+      await tripbuddyPerformLogin(input.username.trim(), input.password)
+      tripbuddyLoggedIn = true
       // Mirror onboarding-complete: continue the gated chain and hand over to the main window.
       if (runtime.recoveryMode) { openControls('recovery'); return }
       if (onboarding) { openControls('onboarding'); return }
       shellWindow?.hide()
-      if (!travelHostStarted) {
-        travelHostStarted = true
+      if (!tripbuddyHostStarted) {
+        tripbuddyHostStarted = true
         // The first sign-in is the moment the Host starts, and it installs the built-in
         // plugins first: opening the window before that leaves the shell booting against a
         // Host that answers "Next Host is unavailable", and the renderer's short retry
         // budget runs out before the Host is up. Wait for it instead.
         runtime.busy = true; native.refresh()
         try {
-          await travelApplyPluginSecrets(travelToken ?? '').catch(() => {})
+          await tripbuddyApplyPluginSecrets(tripbuddyToken ?? '').catch(() => {})
           await builtinPluginsReady()
           await runtime.start()
         } catch (error) { runtime.diagnostics.append(String(error), 'error') }
         finally { runtime.busy = false; native.refresh() }
       }
       else {
-        // The host composed under the previous session's grants env (TRAVEL_ENABLE_*
+        // The host composed under the previous session's grants env (TRIPBUDDY_ENABLE_*
         // is read at composition time). Re-login restarts it so a grants change takes
         // effect without an app restart — same mechanism as profile feature changes.
         runtime.busy = true; native.refresh()
@@ -1257,17 +1257,17 @@ async function performCommand(input: Record<string, unknown>, type: string, sour
       if (mainWindow && !mainWindow.isDestroyed()) void loadMainDocument(mainWindow, 'reload').catch(() => {})
       openMain()
       shellWindow?.close()
-    } finally { travelLoginBusy = false }
+    } finally { tripbuddyLoginBusy = false }
     return
   }
   if (type === 'travel-logout') {
-    try { rmSync(TRAVEL_SESSION_FILE, { force: true }) } catch { /* best-effort local wipe */ }
-    travelLoggedIn = false
-    travelToken = undefined
-    delete process.env.TRAVEL_TOKEN
-    try { rmSync(TRAVEL_CAPABILITY_STATE_FILE, { force: true }) } catch { /* best-effort: the brief goes quiet */ }
-    travelEnvGrants = {}
-    travelApplyRoleEnv()
+    try { rmSync(TRIPBUDDY_SESSION_FILE, { force: true }) } catch { /* best-effort local wipe */ }
+    tripbuddyLoggedIn = false
+    tripbuddyToken = undefined
+    delete process.env.TRIPBUDDY_TOKEN
+    try { rmSync(TRIPBUDDY_CAPABILITY_STATE_FILE, { force: true }) } catch { /* best-effort: the brief goes quiet */ }
+    tripbuddyEnvGrants = {}
+    tripbuddyApplyRoleEnv()
     runtime.diagnostics.append('Travel auth: user signed out', 'info')
     // The host stays alive for a fast next-login; that login restarts it whenever a
     // session existed before, so the role env is always re-composed on entry.
@@ -1280,7 +1280,7 @@ async function performCommand(input: Record<string, unknown>, type: string, sour
     // changed the role). Re-verify so the capability brief the Host renders names the new
     // truth on the next turn, without a restart: the section body is a provider that reads
     // the state file on every assembly.
-    await travelVerifyStoredSession()
+    await tripbuddyVerifyStoredSession()
     return
   }
   if (type === 'travel-relaunch') {
@@ -1289,7 +1289,7 @@ async function performCommand(input: Record<string, unknown>, type: string, sour
     // the normal quit path (not app.exit) so the Host shuts down and the next launch
     // recomposes the Profile with the current grants.
     relaunch = relaunchArguments(process.argv.slice(1), false, false)
-    runtime.diagnostics.append('Travel: relaunch requested from the app center', 'info')
+    runtime.diagnostics.append('TripBuddy: relaunch requested from the app center', 'info')
     app.quit()
     return
   }
@@ -1303,7 +1303,7 @@ async function performCommand(input: Record<string, unknown>, type: string, sour
         if (snapshot.phase === 'available' && (snapshot.installable || process.platform === 'linux')) await promptAvailableUpdate()
         else {
           const owner = raiseDialogOwner()
-          const options = { type: 'info' as const, title: 'Travel Buddy', message: updateLabel(snapshot, windowsLanguage) }
+          const options = { type: 'info' as const, title: 'TripBuddy', message: updateLabel(snapshot, windowsLanguage) }
           await (owner === undefined ? dialog.showMessageBox(options) : dialog.showMessageBox(owner, options))
         }
       }).catch(error => runtime.diagnostics.append(String(error), 'warn'))
@@ -1352,7 +1352,7 @@ async function performCommand(input: Record<string, unknown>, type: string, sour
     if (type === 'restart-app' || type === 'restart-recovery') {
       if (!await confirmed(type === 'restart-recovery'
         ? t('重启应用并进入恢复模式？', 'Restart the application in recovery mode?')
-        : t('现在重启 Travel Buddy？', 'Restart Travel Buddy now?'), type === 'restart-recovery'
+        : t('现在重启 TripBuddy？', 'Restart TripBuddy now?'), type === 'restart-recovery'
         ? t('应用将先打开恢复助手，暂不加载当前 Profile 和插件。正在运行的任务会中断。', 'The recovery assistant will open before loading the current Profile and plugins. Running tasks will be interrupted.')
         : undefined)) return
       relaunch = relaunchArguments(process.argv.slice(1), type === 'restart-recovery', runtime.safeMode)
@@ -1547,7 +1547,7 @@ async function recoveryAction(input: Record<string, unknown>): Promise<void> {
   const action = input.action
   recoveryNotice = undefined
   if (action === 'restart') {
-    if (!await confirmed(runtime.safeMode ? t('退出安全模式并重启？', 'Exit Safe Mode and restart?') : t('现在重启 Travel Buddy？', 'Restart Travel Buddy now?'),
+    if (!await confirmed(runtime.safeMode ? t('退出安全模式并重启？', 'Exit Safe Mode and restart?') : t('现在重启 TripBuddy？', 'Restart TripBuddy now?'),
       runtime.safeMode
         ? t('应用将返回原 Profile，并移除临时环境。临时数据不会保留，正在运行的任务会中断。', 'The app will return to the original Profile and remove the temporary environment. Temporary data will not be kept, and running tasks will be interrupted.')
         : t('应用将退出恢复助手，重新启动原 Profile。', 'The app will leave the recovery assistant and restart the original Profile.'))) return
@@ -1634,7 +1634,7 @@ async function recoveryAction(input: Record<string, unknown>): Promise<void> {
  */
 function execDshCommand(args: readonly string[]): never {
   if (dataLocation.error) {
-    console.error(`dsh-plugin-desktop-beta: the data directory choice cannot be read; open Travel Buddy to repair it: ${dataLocation.error}`)
+    console.error(`dsh-plugin-desktop-beta: the data directory choice cannot be read; open TripBuddy to repair it: ${dataLocation.error}`)
     return process.exit(1)
   }
   let profile: string | undefined
@@ -1667,7 +1667,7 @@ async function confirmDataDirectory(): Promise<boolean> {
   // No window exists yet; a relaunched macOS app is not activated on its own.
   if (process.platform === 'darwin') app.focus({ steal: true })
   confirmingDataDirectory = true
-  const { response } = await dialog.showMessageBox({ type: 'warning', title: 'Travel Buddy', noLink: true,
+  const { response } = await dialog.showMessageBox({ type: 'warning', title: 'TripBuddy', noLink: true,
     message: t('数据目录与上次不同', 'The data directory differs from the last launch'),
     detail: [
       t(`本次：${home}（${source}）`, `This launch: ${home} (${source})`),
@@ -1749,7 +1749,7 @@ async function backupDataDirectory(): Promise<void> {
   if (failure) throw new Error(t('备份未完成：', 'Backup failed: ') + failure.message)
   runtime.diagnostics.append(`Backed up the data directory to ${destination}`)
   const done = raiseDialogOwner()
-  const notice = { type: 'info' as const, title: 'Travel Buddy', message: t('数据目录已备份', 'Data directory backed up'), detail: destination,
+  const notice = { type: 'info' as const, title: 'TripBuddy', message: t('数据目录已备份', 'Data directory backed up'), detail: destination,
     buttons: [t('在文件夹中显示', 'Show in folder'), t('完成', 'Done')], defaultId: 1, cancelId: 1, noLink: true }
   void (done === undefined ? dialog.showMessageBox(notice) : dialog.showMessageBox(done, notice))
     .then(result => { if (result.response === 0) shell.showItemInFolder(destination) })
@@ -2016,7 +2016,7 @@ async function main(): Promise<void> {
   native.createTray()
   updates.start()
   Menu.setApplicationMenu(process.platform === 'win32' ? null : Menu.buildFromTemplate([
-    { label: 'Travel Buddy', submenu: native.items() }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
+    { label: 'TripBuddy', submenu: native.items() }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
   ]))
   if (process.platform === 'win32') {
     ipcMain.handle(IPC.windowsMenu, (event, name: unknown, x: unknown, y: unknown) => {
@@ -2049,8 +2049,8 @@ async function main(): Promise<void> {
       if (validColor(symbolColor)) mainWindow!.setTitleBarOverlay({ color: WINDOWS_CAPTION_FILL, symbolColor })
     })
   }
-  // Travel Buddy gate: verify a stored cloud session (fail-closed), then run the gated startup chain.
-  void travelVerifyStoredSession().catch(() => {}).then(() => travelStartupChain())
+  // TripBuddy gate: verify a stored cloud session (fail-closed), then run the gated startup chain.
+  void tripbuddyVerifyStoredSession().catch(() => {}).then(() => tripbuddyStartupChain())
   app.on('activate', openMain)
   app.on('window-all-closed', () => { if (process.platform !== 'darwin' && !native.available && !replacingWindow) app.quit() })
 }

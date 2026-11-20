@@ -13,7 +13,7 @@ import { windowsCodePayload, writeWindowsCodeFiles } from './windows-asar-unpack
 /** Shell entries copied beside the dependency tree; `package.json` is written separately. */
 const SHELL_ENTRIES = ['lib', 'assets', 'build/app-icon.ico', 'build/app-icon.png', 'build/app-icon-mac.png',
   'cordis.patch.yml', 'host.cordis.patch.yml', 'scripts/node-bin',
-  // Travel Buddy ships its built-in plugins inside the application so a fresh install can seed
+  // TripBuddy ships its built-in plugins inside the application so a fresh install can seed
   // them without network access; the shell reads them from <app>/builtin-plugins.
   'builtin-plugins'] as const
 
@@ -285,7 +285,7 @@ export async function preparePayload(options: PreparePayloadOptions): Promise<De
     writeWindowsCodeFiles(output, windowsCode)
     log(`Discovered ${String(windowsCode.size)} Windows PE files while hashing the payload`)
   }
-  log(`Sealed the prepared payload: ${String(descriptor.files.length)} files; Travel Buddy ${release.version}, dsh ${release.dshVersion}, Electron ${release.electronVersion}, pnpm ${release.pnpmVersion}`)
+  log(`Sealed the prepared payload: ${String(descriptor.files.length)} files; TripBuddy ${release.version}, dsh ${release.dshVersion}, Electron ${release.electronVersion}, pnpm ${release.pnpmVersion}`)
   return descriptor
 }
 

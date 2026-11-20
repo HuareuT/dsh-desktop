@@ -8,7 +8,7 @@ import {
 
 /** Public endpoint returning the latest release for a requested channel.
  *
- *  Travel Buddy hosts its own channel: the backend (backend/src/desktop-releases.js) stores the
+ *  TripBuddy hosts its own channel: the backend (backend/src/desktop-releases.js) stores the
  *  installers and answers with the same `{ version, channel, sha256 }` contract the upstream
  *  service used, so nothing else in this module had to change.
  */

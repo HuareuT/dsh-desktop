@@ -23,12 +23,12 @@ export interface DataDirectoryLocation {
   error?: string
 }
 
-export function defaultDataDirectory(userHome = homedir()): string { return join(userHome, '.travel-buddy') }
+export function defaultDataDirectory(userHome = homedir()): string { return join(userHome, '.tripbuddy') }
 
 const LEGACY_DEFAULT_HOME_NAME = '.dsh-beta'
 
 /**
- * One-time move of the former default `~/.dsh-beta` onto the renamed `~/.travel-buddy`. Renaming
+ * One-time move of the former default `~/.dsh-beta` onto the renamed `~/.tripbuddy`. Renaming
  * keeps profiles, sessions and the stored login token; the last-home record is rewritten so the
  * move is not reported as a data-directory change. Never moves anything when the new default
  * already exists, when the legacy default is not a directory, or when the rename fails: the new
@@ -47,7 +47,7 @@ export function migrateLegacyDefaultHome(locationRoot: string, userHome = homedi
 }
 
 export function dataDirectoryLocationRoot(packaged: boolean, appData: () => string, packageRoot: string): string {
-  return packaged ? join(appData(), 'Travel Buddy', 'home') : join(packageRoot, '.desktop-next', 'home')
+  return packaged ? join(appData(), 'TripBuddy', 'home') : join(packageRoot, '.desktop-next', 'home')
 }
 
 export function dataDirectoryLocationFile(locationRoot: string): string { return join(locationRoot, LOCATION_FILE) }
