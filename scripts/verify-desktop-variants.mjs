@@ -25,6 +25,66 @@ const SYNCED_DIRECTORIES = [
   'tests',
 ]
 
+// Beta is the TripBuddy-branded edition: it carries the product name, appId, data directory,
+// login window, capability briefing and built-in plugin seeding that Next (the upstream DSH NEXT
+// edition) never gets. Those files are Beta-owned: the verifier does not compare them with Next and
+// the sync commands never copy them in either direction. Everything not listed here must stay aligned.
+const BETA_OWNED_FILES = [
+  'assets/tray-icon-blue.png',
+  'assets/tray-icon-blue@1.25x.png',
+  'assets/tray-icon-blue@1.5x.png',
+  'assets/tray-icon-blue@2x.png',
+  'assets/tray-iconTemplate.png',
+  'assets/tray-iconTemplate@2x.png',
+  'cordis.patch.yml',
+  'package.json',
+  'scripts/packaged-payload.ts',
+  'scripts/prepare-payload.ts',
+  'scripts/start.mjs',
+  'scripts/verify-fuses.ts',
+  'scripts/verify-mac-entitlements.ts',
+  'scripts/verify-mac-release.ts',
+  'scripts/verify-mac-runtime.ts',
+  'scripts/verify-packaged.ts',
+  'scripts/verify-win-installer.ts',
+  'src/app-downloads.ts',
+  'src/client/DesktopSettingsSection.tsx',
+  'src/client/index.ts',
+  'src/client/settings.tsx',
+  'src/client/trip-auth.ts',
+  'src/client/updates.tsx',
+  'src/data-directory.ts',
+  'src/desktop-contract.ts',
+  'src/desktop-menu.ts',
+  'src/desktop-runtime.ts',
+  'src/desktop-terminal.ts',
+  'src/failure-report.ts',
+  'src/host-process.ts',
+  'src/host/index.ts',
+  'src/lan-https-certificate.ts',
+  'src/main-window-state.ts',
+  'src/main.ts',
+  'src/native-desktop.ts',
+  'src/native-ui/brand-icon.tsx',
+  'src/native-ui/index.html',
+  'src/native-ui/login.css',
+  'src/native-ui/login.tsx',
+  'src/native-ui/main.tsx',
+  'src/native-ui/onboarding.tsx',
+  'src/native-ui/theme.css',
+  'src/notifications.ts',
+  'src/pnpm-policy.ts',
+  'src/profiles.ts',
+  'src/program-directory.ts',
+  'src/runtime-tree.ts',
+  'src/sandbox-launch.ts',
+  'src/update-installer.ts',
+  'src/updates.ts',
+  'tests/package.spec.ts',
+  'tests/update-installer.spec.ts',
+  'tests/updates.spec.ts',
+]
+
 const OBSOLETE_BETA_FILES = [
   'components.json',
   'tsconfig.client.json',
@@ -320,13 +380,13 @@ export function syncVariants(direction = 'beta-to-next') {
   }
   for (const dir of SYNCED_DIRECTORIES) {
     for (const targetFile of listDirectoryFiles(targetRoot, dir)) {
-      if (!sourcePaths.has(targetFile) && !ownedByTarget(targetFile)) {
+      if (!sourcePaths.has(targetFile) && !ownedByTarget(targetFile) && !BETA_OWNED_FILES.includes(targetFile)) {
         rmSync(join(targetRoot, ...targetFile.split('/')), { force: true })
       }
     }
   }
   for (const relPath of [...sourcePaths].sort()) {
-    if (ownedByTarget(relPath)) continue
+    if (ownedByTarget(relPath) || BETA_OWNED_FILES.includes(relPath)) continue
     const sourceFile = join(sourceRoot, ...relPath.split('/'))
     const targetFile = join(targetRoot, ...relPath.split('/'))
     mkdirSync(dirname(targetFile), { recursive: true })
@@ -352,12 +412,22 @@ export function syncVariants(direction = 'beta-to-next') {
 
 export function verifyVariants() {
   const differences = []
+  const synced = collectSyncedPaths()
+  for (const relPath of BETA_OWNED_FILES) {
+    if (!existsSync(join(betaRoot, ...relPath.split('/')))) {
+      throw new Error(`Beta-owned file is missing from Beta: ${relPath}`)
+    }
+    if (!synced.includes(relPath)) {
+      throw new Error(`Beta-owned file is not part of the synced tree: ${relPath}`)
+    }
+  }
   for (const obsolete of OBSOLETE_BETA_FILES) {
     if (existsSync(join(betaRoot, obsolete))) differences.push(`${obsolete} (obsolete file must be removed)`)
   }
-  const allPaths = collectSyncedPaths()
+  const allPaths = synced
   for (const relPath of [...new Set([...allPaths, ...UPSTREAM_FAMILY_FILES])].sort()) {
     if (runtimesDiffer && isUpstreamFamilyModule(relPath)) continue
+    if (BETA_OWNED_FILES.includes(relPath)) continue
     const nextFile = join(nextRoot, ...relPath.split('/'))
     const betaFile = join(betaRoot, ...relPath.split('/'))
     if (!existsSync(nextFile) || !existsSync(betaFile)) {
@@ -407,7 +477,7 @@ export function verifyVariants() {
   const declared = runtimesDiffer
     ? `; Beta follows upstream ${channels.beta.runtimePackageVersion} and Next ${channels.next.runtimePackageVersion}, so their product versions (${PRODUCT_VERSIONS.beta} and ${PRODUCT_VERSIONS.next}), upstream-family pins and optional bundles, ${UPSTREAM_FAMILY_FILES.join(', ')}, the files below ${UPSTREAM_FAMILY_DIRECTORIES.join(' and ')} and Next-lead lines differ`
     : ''
-  process.stdout.write(`verify-desktop-variants: ${String(allPaths.length)} files are aligned between Next and Beta${declared}\n`)
+  process.stdout.write(`verify-desktop-variants: ${String(allPaths.length - BETA_OWNED_FILES.length)} files are aligned between Next and Beta; ${String(BETA_OWNED_FILES.length)} Beta-owned files carry the TripBuddy edition${declared}\n`)
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
