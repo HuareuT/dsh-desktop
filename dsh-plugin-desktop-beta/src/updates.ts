@@ -61,10 +61,21 @@ export class NextUpdates {
       // completed installers/partial files; never delete arbitrary files in userData.
       for (const entry of await readdir(cache, { withFileTypes: true })) {
         if (entry.isDirectory() && /^download-[A-Za-z0-9]+$/.test(entry.name)) {
-          await rm(join(cache, entry.name), { recursive: true, force: true }).catch(this.options.log)
+          await this.removeDownload(join(cache, entry.name))
         }
       }
     })()
+  }
+  /** Remove one cached download. On Windows the installer starts this app itself before it exits,
+   *  so the first attempt can lose the race against the still-locked installer executable. */
+  private async removeDownload(path: string): Promise<void> {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try { await rm(path, { recursive: true, force: true }); return }
+      catch (error) {
+        if (attempt === 4) { this.options.log(error); return }
+        await new Promise<void>(resolve => { setTimeout(resolve, 1_500).unref?.() })
+      }
+    }
   }
   private recordNotifiedVersion(version: string): void {
     this.notifiedVersion = version
@@ -181,6 +192,6 @@ export class NextUpdates {
     clearTimeout(this.timer)
     this.controller?.abort()
     await this.operation
-    if (this.directory && !keepInstaller) await rm(this.directory, { recursive: true, force: true }).catch(this.options.log)
+    if (this.directory && !keepInstaller) await this.removeDownload(this.directory)
   }
 }
