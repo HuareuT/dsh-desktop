@@ -123,6 +123,8 @@ export type DesktopCommand =
   /** App-center "restart to apply" action: a plugin client cannot relaunch the app itself. */
   | { type: 'trip-relaunch' }
   | { type: 'confirm-lan' }
+  /** Application menu: the About box (Windows has no system About panel). */
+  | { type: 'about' }
   | { type: 'open-browser-url' | 'copy-browser-url'; url: string }
   | { type: 'create' | 'switch' | 'delete'; name: string }
   | { type: 'features'; features: Features }

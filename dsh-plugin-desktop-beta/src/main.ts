@@ -1212,6 +1212,24 @@ async function promptAvailableUpdate(): Promise<void> {
   if (manual) openUpdateDownload(snapshot.version)
   else if (!runtime.busy) void updates.download()
 }
+/** The application menu's About box. Windows has no system About panel, so the shell shows
+ *  its own dialog, with the product name and the running version only. */
+async function showAbout(): Promise<void> {
+  if (quitting) return
+  const owner = raiseDialogOwner()
+  const options = {
+    type: 'info' as const,
+    title: t('关于 TripBuddy', 'About TripBuddy'),
+    message: 'TripBuddy',
+    detail: t(`版本 V${app.getVersion()}`, `Version V${app.getVersion()}`),
+    buttons: [t('确定', 'OK')],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  }
+  await (owner === undefined ? dialog.showMessageBox(options) : dialog.showMessageBox(owner, options))
+}
+
 async function openPath(path: string): Promise<void> { const error = await shell.openPath(path); if (error) throw new Error(error) }
 
 async function command(value: unknown, source: 'app' | 'shell' | 'native' = 'app'): Promise<boolean | void> {
@@ -1241,6 +1259,7 @@ async function loggedCommand(input: Record<string, unknown>, type: string, sourc
 
 async function performCommand(input: Record<string, unknown>, type: string, source: 'app' | 'shell' | 'native'): Promise<boolean | void> {
   if (type === 'confirm-lan') return confirmLanAccess()
+  if (type === 'about') { await showAbout(); return }
   if (type === 'controls') {
     if (input.page !== undefined && (typeof input.page !== 'string' || !['general', 'profiles', 'create-profile', 'tools', 'recovery', 'permissions'].includes(input.page))) throw new Error('Invalid controls page')
     openControls(input.page as Parameters<typeof openControls>[0]); return
@@ -2042,7 +2061,7 @@ async function main(): Promise<void> {
   native.createTray()
   updates.start()
   Menu.setApplicationMenu(process.platform === 'win32' ? null : Menu.buildFromTemplate([
-    { label: 'TripBuddy', submenu: native.items() }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
+    { label: 'TripBuddy', submenu: native.items('application') }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
   ]))
   if (process.platform === 'win32') {
     ipcMain.handle(IPC.windowsMenu, (event, name: unknown, x: unknown, y: unknown) => {
@@ -2057,7 +2076,7 @@ async function main(): Promise<void> {
           desktopShortcuts!.sendEditingKey(keyCode, modifiers)
         },
       })
-      const items: MenuItemConstructorOptions[] = name === 'application' ? native.items() : [
+      const items: MenuItemConstructorOptions[] = name === 'application' ? native.items('application') : [
         editItem(messages.undo, 'Z', ['control'], 'Ctrl+Z'), editItem(messages.redo, 'Y', ['control'], 'Ctrl+Y'),
         { type: 'separator' }, editItem(messages.cut, 'X', ['control'], 'Ctrl+X'), editItem(messages.copy, 'C', ['control'], 'Ctrl+C'),
         editItem(messages.paste, 'V', ['control'], 'Ctrl+V'), editItem(messages.delete, 'Delete', []),

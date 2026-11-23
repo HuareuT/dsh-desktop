@@ -11,54 +11,64 @@ const state: DesktopState = {
   browserUrl: null, lan: null, checkpoint: null, logs: '',
 }
 
-it('keeps the original tray tool order, direct recovery actions and Profile creation without unavailable placeholders', () => {
+it('keeps the tray menu to the traveler-facing commands in their original order', () => {
   const run = vi.fn()
   const show = vi.fn()
   const menu = desktopMenu(state, 'zh-CN', show, run)
   expect(menu.filter(item => item.type !== 'separator').map(item => item.label)).toEqual([
-    '打开 DSH Desktop Beta', '重新加载界面', '退出并重启', '打开 DSH 终端', '导出诊断信息…', '进入安全模式…',
-    'Profile：desktop', '设置…', '恢复助手…', '退出',
+    '打开 TripBuddy', '重新加载界面', '重启应用', '设置…', '退出应用',
   ])
-  const profiles = menu.find(item => item.label === 'Profile：desktop')!.submenu
-  if (!Array.isArray(profiles)) throw new Error('Missing Profile submenu')
-  expect(profiles.find(item => item.label === 'broken（不可用于桌面端）')!.enabled).toBe(false)
-  ;(profiles.find(item => item.label === 'desktop')!.click as () => void)()
+  ;(menu[0].click as () => void)()
+  expect(show).toHaveBeenCalledOnce()
   expect(run).not.toHaveBeenCalled()
-  ;(profiles.find(item => item.label === 'work')!.click as () => void)()
-  expect(run).toHaveBeenLastCalledWith({ type: 'switch', name: 'work' })
-  ;(profiles.find(item => item.label === '新建 Profile…')!.click as () => void)()
-  expect(run).toHaveBeenLastCalledWith({ type: 'controls', page: 'create-profile' })
-  ;(menu.find(item => item.label === '退出并重启')!.click as () => void)()
+  ;(menu.find(item => item.label === '重新加载界面')!.click as () => void)()
+  expect(run).toHaveBeenLastCalledWith({ type: 'reload' })
+  ;(menu.find(item => item.label === '重启应用')!.click as () => void)()
   expect(run).toHaveBeenLastCalledWith({ type: 'restart-app' })
-  ;(menu.find(item => item.label === '进入安全模式…')!.click as () => void)()
-  expect(run).toHaveBeenLastCalledWith({ type: 'safe-mode' })
+  ;(menu.find(item => item.label === '设置…')!.click as () => void)()
+  expect(run).toHaveBeenLastCalledWith({ type: 'controls' })
   expect(menu.find(item => item.label === '设置…')!.accelerator).toBe('CmdOrCtrl+,')
+  ;(menu.find(item => item.label === '退出应用')!.click as () => void)()
+  expect(run).toHaveBeenLastCalledWith({ type: 'quit' })
   expect(menu.at(-1)!.accelerator).toBe('CmdOrCtrl+Q')
 })
 
-it('keeps valid escape routes during failure or safe mode and only advertises supported tools', () => {
-  const menu = desktopMenu({ ...state, safeMode: true, busy: true, phase: 'error', platform: 'linux', updates: { phase: 'idle', installable: false } }, 'en', vi.fn(), vi.fn())
-  expect(menu.some(item => item.label === 'Open DSH Terminal')).toBe(false)
-  expect(menu.find(item => item.label === 'Check for updates')!.enabled).toBe(false)
-  expect(desktopMenu({ ...state, platform: 'darwin', updates: { phase: 'idle', installable: true } }, 'en', vi.fn(), vi.fn()).some(item => item.label === 'Check for updates')).toBe(true)
-  expect(desktopMenu({ ...state, platform: 'freebsd', updates: { phase: 'idle', installable: false } }, 'en', vi.fn(), vi.fn()).some(item => item.label === 'Check for updates')).toBe(false)
+it('leads the application menu with About because the window has no tray to open', () => {
+  const run = vi.fn()
+  const show = vi.fn()
+  const menu = desktopMenu(state, 'en', show, run, 'application')
+  expect(menu[0].label).toBe('About TripBuddy')
+  ;(menu[0].click as () => void)()
+  expect(run).toHaveBeenCalledWith({ type: 'about' })
+  expect(show).not.toHaveBeenCalled()
+  expect(desktopMenu(state, 'zh-CN', show, run, 'application')[0].label).toBe('关于 TripBuddy')
+})
+
+it('disables busy commands, keeps quit and settings, and only advertises updates on supported platforms', () => {
+  const menu = desktopMenu({ ...state, busy: true, platform: 'linux', updates: { phase: 'idle', installable: false } }, 'en', vi.fn(), vi.fn())
   expect(menu.find(item => item.label === 'Reload Interface')!.enabled).toBe(false)
-  expect(menu.find(item => item.label === 'Quit and Restart')!.enabled).toBe(false)
-  expect(menu.find(item => item.label === 'Exit Safe Mode and Restart…')!.enabled).toBe(false)
+  expect(menu.find(item => item.label === 'Restart App')!.enabled).toBe(false)
   expect(menu.find(item => item.label === 'Settings…')!.enabled).toBe(true)
   expect(menu.at(-1)!.enabled).not.toBe(false)
-  expect(desktopMenu({ ...state, browserUrl: 'http://127.0.0.1:1234' }, 'en', vi.fn(), vi.fn()).some(item => item.label === 'Open in Browser')).toBe(true)
+  expect(menu.some(item => item.label === 'Check for updates')).toBe(true)
+  const freebsd = desktopMenu({ ...state, platform: 'freebsd', updates: { phase: 'idle', installable: false } }, 'en', vi.fn(), vi.fn())
+  expect(freebsd.some(item => item.label === 'Check for updates')).toBe(false)
 })
 
-it('checks for updates on Linux and hands an available one to the download action', () => {
+it('checks for updates, downloads an available one and installs a downloaded one', () => {
   const run = vi.fn()
-  const menu = desktopMenu({ ...state, platform: 'linux', updates: { phase: 'available', version: '2.0.22-beta.1', installable: false } }, 'zh-CN', vi.fn(), run)
-  const update = menu.find(item => item.label === '发现新版本 2.0.22-beta.1')!
-  expect(update.enabled).toBe(true)
-  ;(update.click as () => void)()
+  const available = desktopMenu({ ...state, platform: 'win32', updates: { phase: 'available', version: '2.0.22-beta.1', installable: true } }, 'zh-CN', vi.fn(), run)
+  const item = available.find(entry => entry.label === '发现新版本 2.0.22-beta.1')!
+  expect(item.enabled).toBe(true)
+  ;(item.click as () => void)()
   expect(run).toHaveBeenLastCalledWith({ type: 'download-update' })
+  const ready = desktopMenu({ ...state, platform: 'win32', updates: { phase: 'ready', version: '2.0.22-beta.1', installable: true } }, 'zh-CN', vi.fn(), run)
+  ;(ready.find(entry => entry.label === '2.0.22-beta.1 已下载，安装并重启')!.click as () => void)()
+  expect(run).toHaveBeenLastCalledWith({ type: 'install-update' })
+  const idle = desktopMenu({ ...state, platform: 'darwin', updates: { phase: 'idle', installable: true } }, 'en', vi.fn(), run)
+  ;(idle.find(entry => entry.label === 'Check for updates')!.click as () => void)()
+  expect(run).toHaveBeenLastCalledWith({ type: 'check-updates' })
 })
-
 it('preserves application arguments while replacing one-shot launch modes', () => {
   const argv = ['/fixture/lib/main.js', '--next-recovery', '--next-safe-mode', '--next-onboarding', '--next-de-elevated', '--next-keep-elevated', '--example=value']
   expect(relaunchArguments(argv, true, true, true)).toEqual(['/fixture/lib/main.js', '--next-keep-elevated', '--example=value', '--next-recovery'])
@@ -108,15 +118,15 @@ it('leaves search paths alone outside an AppImage mount', () => {
 })
 
 it('restarts a macOS app that LaunchServices started through LaunchServices once this process exits (#1515)', () => {
-  const executable = '/Applications/DSH Desktop Beta.app/Contents/MacOS/DSH Desktop Beta'
+  const executable = '/Applications/TripBuddy.app/Contents/MacOS/TripBuddy'
   const relaunches: Array<{ args: string[] }> = []
   const spawns: unknown[][] = []
   const child = { on: vi.fn(), unref: vi.fn() }
   const spawn = ((...call: unknown[]) => { spawns.push(call); return child }) as unknown as RelaunchSpawn
   const app = { relaunch: (options: { args: string[] }) => { relaunches.push(options) } }
-  const env = { __CFBundleIdentifier: 'ai.deepseek.dsh.desktop.beta', PATH: '/usr/bin:/bin' }
+  const env = { __CFBundleIdentifier: 'com.tripbuddy.desktop', PATH: '/usr/bin:/bin' }
   relaunchApp(app, ['--example=value'], { env, platform: 'darwin', pid: 42, executable, spawn })
-  expect(spawns).toEqual([['/bin/sh', ['-c', MAC_RELAUNCH_SCRIPT, '42', '/Applications/DSH Desktop Beta.app', executable, '--example=value'],
+  expect(spawns).toEqual([['/bin/sh', ['-c', MAC_RELAUNCH_SCRIPT, '42', '/Applications/TripBuddy.app', executable, '--example=value'],
     { detached: true, stdio: 'ignore', env }]])
   expect(child.on).toHaveBeenCalledWith('error', expect.any(Function))
   expect(child.unref).toHaveBeenCalledOnce()

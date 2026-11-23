@@ -3,7 +3,11 @@ import type { MenuItemConstructorOptions } from 'electron'
 import type { DesktopCommand, DesktopState } from './desktop-contract.ts'
 import { updateAction, updateLabel } from './update-state.ts'
 
-export function desktopMenu(state: DesktopState, language: string, show: () => void, run: (command: DesktopCommand) => void): MenuItemConstructorOptions[] {
+/** Which surface the list is drawn on. The tray keeps the "open the window" lead item the
+ *  tray always had; the window's application menu leads with About, as upstream does. */
+export type DesktopMenuSurface = 'tray' | 'application'
+
+export function desktopMenu(state: DesktopState, language: string, show: () => void, run: (command: DesktopCommand) => void, surface: DesktopMenuSurface = 'tray'): MenuItemConstructorOptions[] {
   const t = (zh: string, en: string): string => language.toLowerCase().startsWith('zh') ? zh : en
   const action = (label: string, type: DesktopCommand['type'], enabled = true): MenuItemConstructorOptions => ({
     label, enabled: enabled && (!state.busy || type === 'controls'), click: () => run({ type } as DesktopCommand),
@@ -14,8 +18,11 @@ export function desktopMenu(state: DesktopState, language: string, show: () => v
   // safe mode, profile switching, browser links and the recovery assistant stay reachable
   // through the recovery assistant and the command bridge, which is where the people who
   // need them already are.
+  const lead: MenuItemConstructorOptions = surface === 'application'
+    ? { label: t('关于 TripBuddy', 'About TripBuddy'), click: () => run({ type: 'about' }) }
+    : { label: t('打开 TripBuddy', 'Open TripBuddy'), click: show }
   return [
-    { label: t('打开 TripBuddy', 'Open TripBuddy'), click: show },
+    lead,
     action(t('重新加载界面', 'Reload Interface'), 'reload', state.phase === 'ready'),
     action(t('重启应用', 'Restart App'), 'restart-app'),
     { type: 'separator' },

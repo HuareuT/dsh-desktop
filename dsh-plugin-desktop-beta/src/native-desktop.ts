@@ -2,7 +2,7 @@
 import { unpackedPath } from './asar-archive-policy.ts'
 import { join } from 'node:path'
 import { Menu, nativeImage, nativeTheme, Notification, Tray, type BrowserWindow } from 'electron'
-import { desktopMenu } from './desktop-menu.ts'
+import { desktopMenu, type DesktopMenuSurface } from './desktop-menu.ts'
 import { notificationCopy, notificationEnabled } from './notifications.ts'
 import type { DesktopCommand, DesktopPreferences, DesktopState, DesktopNotification } from './desktop-contract.ts'
 import { windowMaterial } from './window-material.ts'
@@ -35,10 +35,12 @@ export class NativeDesktop {
       this.refresh()
     } catch (error) { this.options.warn(error) }
   }
-  items() { return desktopMenu(this.options.state(), this.options.language(), this.options.show, this.options.run) }
+  items(surface: DesktopMenuSurface = 'tray') {
+    return desktopMenu(this.options.state(), this.options.language(), this.options.show, this.options.run, surface)
+  }
   refresh(): void {
     if (process.platform !== 'win32') Menu.setApplicationMenu(Menu.buildFromTemplate([
-      { label: 'TripBuddy', submenu: this.items() }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
+      { label: 'TripBuddy', submenu: this.items('application') }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
     ]))
     if (!this.available) return
     const state = this.options.state()
