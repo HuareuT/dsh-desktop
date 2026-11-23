@@ -61,6 +61,11 @@ const BETA_OWNED_FILES = [
   'src/failure-report.ts',
   'src/host-process.ts',
   'src/host/index.ts',
+  // TripBuddy wires its own update service into the shipped Settings bundle, which the first-party
+  // shell does differently: the channel names, the preload carrier and the phase translation are ours.
+  'src/ipc.ts',
+  'src/preload-app.ts',
+  'src/update-presentation.ts',
   'src/lan-https-certificate.ts',
   'src/main-window-state.ts',
   'src/main.ts',
@@ -82,6 +87,7 @@ const BETA_OWNED_FILES = [
   'src/updates.ts',
   'tests/package.spec.ts',
   'tests/update-installer.spec.ts',
+  'tests/update-presentation.spec.ts',
   'tests/updates.spec.ts',
 ]
 

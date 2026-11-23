@@ -12,6 +12,7 @@ import { onOpenSettings } from './preload-settings.ts'
 import { createDesktopKeyboardBridge } from './preload-keyboard.ts'
 import { createDesktopBrowserBridge } from './preload-browser.ts'
 import { createDesktopFileActionsBridge, createDesktopFileDragBridge } from './upstream-family-preload.ts'
+import type { DesktopUpdatePresentation } from './update-presentation.ts'
 
 if (location.protocol === 'dsh-app:' && location.hostname === 'app') {
   let documentId: string | undefined
@@ -42,7 +43,18 @@ if (location.protocol === 'dsh-app:' && location.hostname === 'app') {
   })
   // dsh 0.1.7 implements the native Sidebar browser itself and reads its transport from this
   // carrier; without `browser` the official plugin silently falls back to the sandboxed iframe.
-  contextBridge.exposeInMainWorld('dshDesktop', { protocolVersion: 1, browser: createDesktopBrowserBridge(), ...createDesktopKeyboardBridge(), ...createDesktopFileActionsBridge?.(), ...createDesktopFileDragBridge?.() })
+  // `updates` is the same carrier idea for the shipped Settings bundle: it renders its brand-blue
+  // "新版本" pill beside the account button only when the shell exposes the update presentation,
+  // so without this the only update entry point is the tray menu.
+  contextBridge.exposeInMainWorld('dshDesktop', { protocolVersion: 1, browser: createDesktopBrowserBridge(), ...createDesktopKeyboardBridge(), ...createDesktopFileActionsBridge?.(), ...createDesktopFileDragBridge?.(), updates: {
+    status: (): Promise<DesktopUpdatePresentation> => ipcRenderer.invoke(IPC.updatesStatus),
+    open: (): Promise<void> => ipcRenderer.invoke(IPC.updatesOpen),
+    subscribe(listener: (state: DesktopUpdatePresentation) => void): () => void {
+      const handle = (_event: Electron.IpcRendererEvent, state: DesktopUpdatePresentation): void => { listener(state) }
+      ipcRenderer.on(IPC.updatesPresentation, handle)
+      return () => { ipcRenderer.off(IPC.updatesPresentation, handle) }
+    },
+  } })
   contextBridge.exposeInMainWorld('dshDesktopBoot', {
     ready: async () => {
       const boot = await ipcRenderer.invoke(IPC.boot)

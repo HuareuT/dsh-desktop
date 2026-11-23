@@ -13,6 +13,7 @@ export const IPC = {
   material: 'dsh-next:material',
   locale: 'dsh-next:locale', localeRead: 'dsh-next:locale-read',
   nativeThemeSet: 'dsh-next:native-theme-set', windowsAppearance: 'dsh-next:windows-appearance', windowsMenu: 'dsh-next:windows-menu',
+  updatesStatus: 'dsh-next:updates-status', updatesOpen: 'dsh-next:updates-open', updatesPresentation: 'dsh-next:updates-presentation',
 } as const
 export const APP_URL = 'dsh-app://app/'
 export const SHELL_URL = 'dsh-app://shell/index.html'

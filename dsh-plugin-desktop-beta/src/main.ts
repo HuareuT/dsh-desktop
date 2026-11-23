@@ -53,7 +53,8 @@ import { NextUpdates } from './updates.ts'
 import { createArtifactRequest } from './update-transport.ts'
 import { NextUpdateInstaller } from './update-installer.ts'
 import { macUpdateArch } from './update-arch.ts'
-import { manualUpdateHint, releaseNotesUrl, updateLabel } from './update-state.ts'
+import { manualUpdateHint, releaseNotesUrl, updateAction, updateLabel } from './update-state.ts'
+import { presentUpdate } from './update-presentation.ts'
 import { DESKTOP_SHUTDOWN_TIMEOUT_MS } from '../../dsh-plugin-desktop/src/shutdown.ts'
 import { isDesktopRendererStatus, NextRendererRecovery, type DesktopNavigationCause } from './renderer-recovery.ts'
 import { deElevateAtStartup, lowIntegrityAtStartup, windowsElevation } from './windows-elevation.ts'
@@ -743,7 +744,7 @@ const updates = new NextUpdates({ version, platform: process.platform, packaged:
   arch: process.platform === 'darwin' ? macUpdateArch(process.arch, app.runningUnderARM64Translation) : undefined,
   request: (url, init) => net.fetch(url, { ...init, credentials: 'omit' }),
   artifactRequest: createArtifactRequest(),
-  changed: () => { if (app.isReady() && !quitting) native.refresh() },
+  changed: () => { if (app.isReady() && !quitting) { native.refresh(); broadcastUpdate() } },
   available: nextVersion => {
     if (app.isReady() && !quitting) {
       native.notifyUpdate(nextVersion, () => {
@@ -760,6 +761,31 @@ const updates = new NextUpdates({ version, platform: process.platform, packaged:
       if (!quitting) { installingUpdate = true; app.quit() }
     } finally { runtime.busy = false; if (!quitting) native.refresh() }
   },
+})
+
+/** Push the current update state to every Desktop window for the Settings carrier. Windows that
+ *  are gone are skipped: `getAllWindows` may still list a closing one during an install. */
+function broadcastUpdate(): void {
+  if (!app.isReady() || quitting) return
+  const presentation = presentUpdate(updates.snapshot())
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send(IPC.updatesPresentation, presentation)
+  }
+}
+
+ipcMain.handle(IPC.updatesStatus, event => {
+  assertSender(event, mainWindow, APP_URL)
+  return presentUpdate(updates.snapshot())
+})
+
+ipcMain.handle(IPC.updatesOpen, async event => {
+  assertSender(event, mainWindow, APP_URL)
+  if (quitting || runtime.busy) return
+  // One click on the pill does what the tray item with the same label does: check, download, or
+  // install-and-restart. `performCommand` owns the platform guards and progress reporting.
+  const action = updateAction(updates.snapshot())
+  if (action === undefined) return
+  await performCommand({}, action, 'native')
 })
 
 function state(): DesktopState {
