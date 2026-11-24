@@ -24,7 +24,6 @@ import { resolveDesktopShellEnvironment, type DesktopShellEnvironmentResolution 
 import { ensureUtf8Locale } from './shell-locale.ts'
 import { DEFAULT_PROFILE, NATIVE_ACCESS_HEADER, type DesktopCommand, type DesktopState, type DesktopSettingsPage } from './desktop-contract.ts'
 import { portsChanged, parsePreferences } from './desktop-preferences.ts'
-import { isNewerVersion } from './versions.ts'
 import { NativeDesktop, applyWindowMaterial } from './native-desktop.ts'
 import { desktopLanAddresses } from './lan-addresses.ts'
 import { createLanHttpsCertificate, lanHttpsCertificateDiagnostic } from './lan-https-certificate.ts'
@@ -549,18 +548,11 @@ async function ensureBuiltinPlugins(): Promise<void> {
   const specOf = (file: string): string => `file:../../builtin-cache/${file}`
   const isBuiltinSpec = (spec: unknown): boolean => typeof spec === 'string' && spec.includes('/builtin-cache/')
   const wanted = new Set(entries.map(entry => entry.name))
-  // Built-ins are only a first-install seed: a plugin installed from the plugin market keeps its
-  // own spec, so publishing the plugin is enough and no installer is needed. An older bundled
-  // tarball is the one case worth repairing — a profile pinned at 0.3.15 would otherwise never
-  // see the bundled 0.3.18, which is how an upgraded app ended up running last month's UI.
-  const specVersion = (spec: string): string | undefined => /-(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\.tgz$/i.exec(spec)?.[1]
+  // Built-ins are app code, not marketplace plugins: the installer is the only channel that
+  // updates them, so a profile always runs the tarball that shipped with this build. Nothing
+  // else may pin a built-in — a market copy would silently outlive the installer.
   const missing = entries.filter(entry => dependencies[entry.name] === undefined || !bundles.includes(entry.name))
-  const outdated = entries.filter(entry => {
-    const spec = dependencies[entry.name]
-    if (spec === undefined || !isBuiltinSpec(spec)) return false
-    const installed = specVersion(spec)
-    return installed !== undefined && isNewerVersion(entry.version, installed)
-  })
+  const outdated = entries.filter(entry => dependencies[entry.name] !== undefined && dependencies[entry.name] !== specOf(entry.file))
   const stale = Object.entries(dependencies).filter(([dep, spec]) => isBuiltinSpec(spec) && !wanted.has(dep))
   if (missing.length === 0 && outdated.length === 0 && stale.length === 0) return
   runtime.diagnostics.append(`TripBuddy builtin: seeding ${String(missing.length)} and refreshing ${String(outdated.length)} built-in plugin(s) into profile ${active}`, 'info')
