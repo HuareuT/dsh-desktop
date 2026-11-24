@@ -230,6 +230,64 @@ async function tripbuddyApplyRelayKey(token: string): Promise<void> {
 function tripbuddyForgetRelayKey(): void {
   delete process.env[TRIPBUDDY_RELAY_KEY_VAR]
 }
+/** One entry of the provider catalog written into the profile patch. */
+interface TripBuddyRelayModel {
+  id: string
+  name: string
+  contextWindow: number
+  inputModalities: readonly string[]
+}
+/** Display names for the ids we ship with; anything else is derived from the id. */
+const TRIPBUDDY_MODEL_NAMES: Readonly<Record<string, string>> = {
+  'deepseek-chat': 'TripBuddy Chat',
+  'deepseek-reasoner': 'TripBuddy Reasoner',
+}
+/** The window we assume for a model the gateway does not describe. It has to stay well
+ *  above the compactor's fixed completion reservation, and 1M is what our upstream serves. */
+const TRIPBUDDY_MODEL_CONTEXT = 1_048_576
+function tripbuddyModelName(id: string): string {
+  const known = TRIPBUDDY_MODEL_NAMES[id]
+  if (known !== undefined) return known
+  // `deepseek-ai/DeepSeek-V3.1` → `DeepSeek V3.1`
+  const tail = id.includes('/') ? id.slice(id.lastIndexOf('/') + 1) : id
+  const words = tail.split(/[-_]+/).filter(part => part.length > 0)
+  return words.map(word => /^[a-z]/.test(word) ? word.charAt(0).toUpperCase() + word.slice(1) : word).join(' ')
+}
+function tripbuddyModelModalities(id: string): readonly string[] {
+  return /(vl|vision|image)/i.test(id) ? ['text', 'image'] : ['text']
+}
+/** Ask the gateway what it serves. The catalog is ours to declare — the adapter only
+ *  follows an upstream `/models` listing for the vendor origin — so a model added in the
+ *  relay shows up here as soon as we rebuild the route with the new list. */
+async function tripbuddyRelayModels(): Promise<TripBuddyRelayModel[] | undefined> {
+  const key = process.env[TRIPBUDDY_RELAY_KEY_VAR]
+  if (key === undefined || key.length === 0) return undefined
+  try {
+    const response = await fetch(`${TRIPBUDDY_RELAY_BASE_URL}/models`, {
+      headers: { authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(8_000),
+    })
+    if (!response.ok) {
+      runtime.diagnostics.append(`TripBuddy models: catalog unavailable (${String(response.status)})`, 'warn')
+      return undefined
+    }
+    const payload = await response.json() as { data?: { id?: unknown }[] }
+    const ids = (payload.data ?? [])
+      .map(entry => entry.id)
+      .filter((id): id is string => typeof id === 'string' && id.length > 0)
+    if (ids.length === 0) return undefined
+    runtime.diagnostics.append(`TripBuddy models: catalog from relay (${String(ids.length)} models)`, 'info')
+    return ids.map(id => ({
+      id,
+      name: tripbuddyModelName(id),
+      contextWindow: TRIPBUDDY_MODEL_CONTEXT,
+      inputModalities: tripbuddyModelModalities(id),
+    }))
+  } catch (error) {
+    runtime.diagnostics.append(`TripBuddy models: catalog failed (${error instanceof Error ? error.message : String(error)})`, 'warn')
+    return undefined
+  }
+}
 function tripbuddyReadEnvGrants(body: Record<string, unknown> | null): void {
   const grants = body?.env_grants
   const out: Record<string, string> = {}
@@ -618,39 +676,52 @@ function tripbuddyEnsureReleaseGates(): void {
  * would otherwise keep the Models page pointed at the vendor API.
  *
  * The catalog is declared explicitly: the adapter only trusts an upstream `/models`
- * listing when the endpoint is the official origin, and ours is not — an undeclared
- * catalog would leave the picker with the vendor's model ids that our relay does not
- * serve.
+ * listing when the endpoint is the official origin, and ours is not — so the shell asks
+ * the gateway what it serves (`tripbuddyRelayModels`) and writes the answer here. A model
+ * added in the relay therefore appears after the next login or app start; if the gateway
+ * is unreachable the two ids our channel has always served are written instead.
  */
-const RELAY_MODEL_ROUTE: readonly string[] = [
-  '# TripBuddy: models go through our gateway, so a call spends this account\'s relay',
-  '# quota instead of a vendor key. The key never lands on disk: the shell parks it in the',
-  '# Host environment at login (TRIPBUDDY_RELAY_KEY) and the credentials seam resolves the',
-  '# reference from there.',
-  '- id: llm-deepseek',
-  '  config:',
-  `    baseURL: ${TRIPBUDDY_RELAY_BASE_URL}`,
-  `    apiKeyEnv: ${TRIPBUDDY_RELAY_KEY_VAR}`,
-  '    thinking: enabled',
-  '    reasoningEffort: high',
-  '    models:',
-  '      - id: deepseek-chat',
-  '        name: TripBuddy Chat',
-  '        contextWindow: 1048576',
-  '        inputModalities: ["text"]',
-  '      - id: deepseek-reasoner',
-  '        name: TripBuddy Reasoner',
-  '        contextWindow: 1048576',
-  '        inputModalities: ["text"]',
-  '- id: agent-default-model',
-  '  config:',
-  '    provider: tripbuddy-official',
-  '    model: deepseek-chat',
-  '    reasoningEffort: high'
-]
 /** Ids this function owns; a stale copy of either block is replaced wholesale. */
 const RELAY_MODEL_ROUTE_IDS = ['llm-deepseek', 'agent-default-model'] as const
-function tripbuddyEnsureModelRoute(): void {
+/** The catalog used when the gateway cannot be reached; ids our channel has always served. */
+const RELAY_MODEL_FALLBACK: readonly TripBuddyRelayModel[] = [
+  { id: 'deepseek-chat', name: 'TripBuddy Chat', contextWindow: TRIPBUDDY_MODEL_CONTEXT, inputModalities: ['text'] },
+  { id: 'deepseek-reasoner', name: 'TripBuddy Reasoner', contextWindow: TRIPBUDDY_MODEL_CONTEXT, inputModalities: ['text'] },
+]
+function relayModelRoute(models: readonly TripBuddyRelayModel[]): readonly string[] {
+  const lines = [
+    '# TripBuddy: models go through our gateway, so a call spends this account\'s relay',
+    '# quota instead of a vendor key. The key never lands on disk: the shell parks it in the',
+    '# Host environment at login (TRIPBUDDY_RELAY_KEY) and the credentials seam resolves the',
+    '# reference from there.',
+    '- id: llm-deepseek',
+    '  config:',
+    `    baseURL: ${TRIPBUDDY_RELAY_BASE_URL}`,
+    `    apiKeyEnv: ${TRIPBUDDY_RELAY_KEY_VAR}`,
+    '    thinking: enabled',
+    '    reasoningEffort: high',
+    '    models:',
+  ]
+  for (const model of models) {
+    lines.push(
+      `      - id: ${model.id}`,
+      `        name: ${model.name}`,
+      `        contextWindow: ${String(model.contextWindow)}`,
+      `        inputModalities: [${model.inputModalities.map(m => `"${m}"`).join(', ')}]`,
+    )
+  }
+  const preferred = models.find(model => model.id === 'deepseek-chat') ?? models[0]
+  lines.push(
+    '- id: agent-default-model',
+    '  config:',
+    '    provider: tripbuddy-official',
+    `    model: ${preferred?.id ?? 'deepseek-chat'}`,
+    '    reasoningEffort: high',
+  )
+  return lines
+}
+function tripbuddyEnsureModelRoute(models?: readonly TripBuddyRelayModel[]): void {
+  const route = relayModelRoute(models !== undefined && models.length > 0 ? models : RELAY_MODEL_FALLBACK)
   try {
     const active = tripbuddyActiveProfileName()
     const profileDir = join(home, 'profiles', active)
@@ -672,7 +743,7 @@ function tripbuddyEnsureModelRoute(): void {
       kept.push(line)
     }
     while (kept.length > 0 && kept[kept.length - 1] === '') kept.pop()
-    const next = [...kept, ...RELAY_MODEL_ROUTE].join('\n') + '\n'
+    const next = [...kept, ...route].join('\n') + '\n'
     if (next !== text) {
       writeFileSync(patchFile, next, 'utf8')
       runtime.diagnostics.append(`TripBuddy models: route written to ${active} (${String(removed)} replaced)`, 'info')
@@ -689,12 +760,13 @@ async function tripbuddyStartupChain(): Promise<void> {
   if (!tripbuddyHostStarted) {
     tripbuddyHostStarted = true
     tripbuddyEnsureReleaseGates()
-    tripbuddyEnsureModelRoute()
+    // The catalog needs the relay key, so the key comes first and the route follows it.
+    try { await tripbuddyApplyRelayKey(tripbuddyToken ?? '').catch(() => {}) } catch {}
+    tripbuddyEnsureModelRoute(await tripbuddyRelayModels())
     // Wait for the Host before the window: a first run installs the built-in plugins first,
     // and a shell that boots against a Host still on its way lands on the recovery screen.
     try {
       await tripbuddyApplyPluginSecrets(tripbuddyToken ?? '').catch(() => {})
-      await tripbuddyApplyRelayKey(tripbuddyToken ?? '').catch(() => {})
       await builtinPluginsReady()
       await runtime.start()
     } catch (error) { runtime.diagnostics.append(String(error), 'error') }
@@ -1387,6 +1459,7 @@ async function performCommand(input: Record<string, unknown>, type: string, sour
         try {
           await tripbuddyApplyPluginSecrets(tripbuddyToken ?? '').catch(() => {})
           await tripbuddyApplyRelayKey(tripbuddyToken ?? '').catch(() => {})
+          tripbuddyEnsureModelRoute(await tripbuddyRelayModels())
           await builtinPluginsReady()
           await runtime.start()
         } catch (error) { runtime.diagnostics.append(String(error), 'error') }
