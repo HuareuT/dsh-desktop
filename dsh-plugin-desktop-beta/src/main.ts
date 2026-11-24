@@ -631,8 +631,8 @@ const RELAY_MODEL_ROUTE: readonly string[] = [
   '  config:',
   `    baseURL: ${TRIPBUDDY_RELAY_BASE_URL}`,
   `    apiKeyEnv: ${TRIPBUDDY_RELAY_KEY_VAR}`,
-  '    thinking: disabled',
-  '    reasoningEffort: off',
+  '    thinking: enabled',
+  '    reasoningEffort: high',
   '    models:',
   '      - id: deepseek-chat',
   '        name: TripBuddy Chat',
@@ -646,7 +646,7 @@ const RELAY_MODEL_ROUTE: readonly string[] = [
   '  config:',
   '    provider: tripbuddy-official',
   '    model: deepseek-chat',
-  '    reasoningEffort: off'
+  '    reasoningEffort: high'
 ]
 /** Ids this function owns; a stale copy of either block is replaced wholesale. */
 const RELAY_MODEL_ROUTE_IDS = ['llm-deepseek', 'agent-default-model'] as const
