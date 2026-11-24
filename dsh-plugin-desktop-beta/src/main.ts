@@ -237,25 +237,20 @@ interface TripBuddyRelayModel {
   contextWindow: number
   inputModalities: readonly string[]
 }
-/** Display names for the ids we ship with; anything else is derived from the id. */
-const TRIPBUDDY_MODEL_NAMES: Readonly<Record<string, string>> = {
-  'deepseek-chat': 'TripBuddy Chat',
-  'deepseek-reasoner': 'TripBuddy Reasoner',
-  'deepseek-flash': 'TripBuddy Flash',
-}
 /** The window we assume for a model the gateway does not describe. It has to stay well
  *  above the compactor's fixed completion reservation, and 1M is what our upstream serves. */
 const TRIPBUDDY_MODEL_CONTEXT = 1_048_576
 /** Vendor prefixes that need their own casing when a name is derived from an id. */
 const TRIPBUDDY_MODEL_WORDS: Readonly<Record<string, string>> = { deepseek: 'DeepSeek' }
+/** The picker shows the model's own name, not ours: `deepseek-chat` → `DeepSeek Chat`.
+ *  The relay decides which ids exist, so deriving the label keeps the two in step. */
 function tripbuddyModelName(id: string): string {
-  const known = TRIPBUDDY_MODEL_NAMES[id]
-  if (known !== undefined) return known
   // `deepseek-ai/DeepSeek-V3.1` → `DeepSeek V3.1`
   const tail = id.includes('/') ? id.slice(id.lastIndexOf('/') + 1) : id
   const words = tail.split(/[-_]+/).filter(part => part.length > 0)
   return words.map(word => {
-    if (TRIPBUDDY_MODEL_WORDS[word.toLowerCase()] !== undefined) return TRIPBUDDY_MODEL_WORDS[word.toLowerCase()] ?? word
+    const known = TRIPBUDDY_MODEL_WORDS[word.toLowerCase()]
+    if (known !== undefined) return known
     return /^[a-z]/.test(word) ? word.charAt(0).toUpperCase() + word.slice(1) : word
   }).join(' ')
 }

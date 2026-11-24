@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-desktop-beta",
-  "version": "1.0.0-beta.18",
+  "version": "1.0.0-beta.19",
   "private": true,
   "author": "TripBuddy <support@tripbuddy.app>",
   "description": "Desktop Beta integration for the DeepSeek Harness",
