@@ -688,8 +688,8 @@
       "name": "@deepseek-ai/dsh-llm-deepseek-api-key",
       "version": "0.2.2-rc.1",
       "filename": "deepseek-ai-dsh-llm-deepseek-api-key-0.2.2-rc.1.tgz",
-      "size": 12562,
-      "sha256": "890d6881a9885580a20b5ecc91e6d28e7791fab7b6130d5bf0d75368f9fe3b21"
+      "size": 12269,
+      "sha256": "bef5e3522db200382f36d5b30addfdb531598a4d2d363ecd3049a6732ab024e3"
     },
     {
       "name": "@deepseek-ai/dsh-llm-pi-ai",
