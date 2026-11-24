@@ -204,6 +204,32 @@ function tripbuddyActiveProfileName(): string {
   } catch { /* fall through */ }
   return 'tb-profile'
 }
+/** Our gateway, not the vendor API: every model call spends the account's relay quota.
+ *  The endpoint is a constant (the profile patch points the provider here), the key is
+ *  per account and comes from the control plane. */
+const TRIPBUDDY_RELAY_BASE_URL = 'https://relay.tipsmuseum.com/v1'
+const TRIPBUDDY_RELAY_KEY_VAR = 'TRIPBUDDY_RELAY_KEY'
+/** Park the account's relay key in the environment the Host inherits. The credentials
+ *  seam resolves `TRIPBUDDY_RELAY_KEY` from the inherited environment, so the provider
+ *  authenticates without ever storing the key on this machine. */
+async function tripbuddyApplyRelayKey(token: string): Promise<void> {
+  if (token.length === 0) return
+  try {
+    const { status, body } = await tripbuddyRequest('/api/me/relay-key', { method: 'GET', headers: { authorization: `Bearer ${token}` } })
+    const key = body?.key
+    if (status !== 200 || typeof key !== 'string' || key.length === 0) {
+      runtime.diagnostics.append('Travel relay: model key unavailable (' + String(status) + ')', 'warn')
+      return
+    }
+    process.env[TRIPBUDDY_RELAY_KEY_VAR] = key
+    runtime.diagnostics.append('Travel relay: model key ready', 'info')
+  } catch (error) {
+    runtime.diagnostics.append('Travel relay: failed (' + String(error) + ')', 'warn')
+  }
+}
+function tripbuddyForgetRelayKey(): void {
+  delete process.env[TRIPBUDDY_RELAY_KEY_VAR]
+}
 function tripbuddyReadEnvGrants(body: Record<string, unknown> | null): void {
   const grants = body?.env_grants
   const out: Record<string, string> = {}
@@ -244,6 +270,7 @@ async function tripbuddyVerifyStoredSession(): Promise<void> {
       tripbuddyApplyRoleEnv()
       tripbuddyRememberSession(body)
       await tripbuddyApplyCapabilityBrief(body)
+      await tripbuddyApplyRelayKey(stored.token)
       // W16 trace: proves env grants were applied to this shell before Host composition.
       runtime.diagnostics.append(`Travel auth: stored session restored (env grants: ${Object.keys(tripbuddyEnvGrants).length})`, 'info')
     }
@@ -271,6 +298,7 @@ async function tripbuddyPerformLogin(username: string, password: string): Promis
   tripbuddyApplyRoleEnv()
   tripbuddyRememberSession(result.body)
   await tripbuddyApplyCapabilityBrief(result.body)
+  await tripbuddyApplyRelayKey(result.body.token)
   try { writeFileSync(TRIPBUDDY_SESSION_FILE, JSON.stringify({ token: result.body.token, user: loginUsername }, undefined, 2)) } catch { /* best effort */ }
   runtime.diagnostics.append(`Travel auth: user ${username} signed in`, 'info')
 }
@@ -583,6 +611,77 @@ function tripbuddyEnsureReleaseGates(): void {
   }
 }
 
+/**
+ * T33: point the model provider at our gateway. The profile patch is the last layer over
+ * the bundled composition, so writing the route here beats both the shipped default and
+ * any older hand edit (`provider: zy-token` from a developer profile, for instance) that
+ * would otherwise keep the Models page pointed at the vendor API.
+ *
+ * The catalog is declared explicitly: the adapter only trusts an upstream `/models`
+ * listing when the endpoint is the official origin, and ours is not — an undeclared
+ * catalog would leave the picker with the vendor's model ids that our relay does not
+ * serve.
+ */
+const RELAY_MODEL_ROUTE: readonly string[] = [
+  '# TripBuddy: models go through our gateway, so a call spends this account\'s relay',
+  '# quota instead of a vendor key. The key never lands on disk: the shell parks it in the',
+  '# Host environment at login (TRIPBUDDY_RELAY_KEY) and the credentials seam resolves the',
+  '# reference from there.',
+  '- id: llm-deepseek',
+  '  config:',
+  `    baseURL: ${TRIPBUDDY_RELAY_BASE_URL}`,
+  `    apiKeyEnv: ${TRIPBUDDY_RELAY_KEY_VAR}`,
+  '    thinking: disabled',
+  '    reasoningEffort: off',
+  '    models:',
+  '      - id: deepseek-chat',
+  '        name: DeepSeek Chat',
+  '        contextWindow: 1048576',
+  '        inputModalities: ["text"]',
+  '      - id: deepseek-reasoner',
+  '        name: DeepSeek Reasoner',
+  '        contextWindow: 1048576',
+  '        inputModalities: ["text"]',
+  '- id: agent-default-model',
+  '  config:',
+  '    provider: deepseek-official',
+  '    model: deepseek-chat',
+  '    reasoningEffort: off'
+]
+/** Ids this function owns; a stale copy of either block is replaced wholesale. */
+const RELAY_MODEL_ROUTE_IDS = ['llm-deepseek', 'agent-default-model'] as const
+function tripbuddyEnsureModelRoute(): void {
+  try {
+    const active = tripbuddyActiveProfileName()
+    const profileDir = join(home, 'profiles', active)
+    if (!existsSync(join(profileDir, 'package.json'))) return
+    const patchFile = join(profileDir, 'cordis.patch.yml')
+    const text = existsSync(patchFile) ? readFileSync(patchFile, 'utf8') : ''
+    const kept: string[] = []
+    let removed = 0
+    let skip = false
+    for (const line of text.split('\n')) {
+      // An entry header starts at column zero; its body is indented under it.
+      if (/^-\s/.test(line)) {
+        const header = /^- id:\s*([A-Za-z0-9._-]+)\s*$/.exec(line)
+        const owned = header !== null && (RELAY_MODEL_ROUTE_IDS as readonly string[]).includes(header[1] ?? '')
+        skip = owned
+        if (owned) { removed += 1; continue }
+      }
+      if (skip) continue
+      kept.push(line)
+    }
+    while (kept.length > 0 && kept[kept.length - 1] === '') kept.pop()
+    const next = [...kept, ...RELAY_MODEL_ROUTE].join('\n') + '\n'
+    if (next !== text) {
+      writeFileSync(patchFile, next, 'utf8')
+      runtime.diagnostics.append(`TripBuddy models: route written to ${active} (${String(removed)} replaced)`, 'info')
+    }
+  } catch (error) {
+    runtime.diagnostics.append(`TripBuddy models: skipped (${error instanceof Error ? error.message : String(error)})`, 'warn')
+  }
+}
+
 async function tripbuddyStartupChain(): Promise<void> {
   if (runtime.recoveryMode) { openControls('recovery'); return }
   if (!tripbuddyLoggedIn) { openControls('login'); return }
@@ -590,10 +689,12 @@ async function tripbuddyStartupChain(): Promise<void> {
   if (!tripbuddyHostStarted) {
     tripbuddyHostStarted = true
     tripbuddyEnsureReleaseGates()
+    tripbuddyEnsureModelRoute()
     // Wait for the Host before the window: a first run installs the built-in plugins first,
     // and a shell that boots against a Host still on its way lands on the recovery screen.
     try {
       await tripbuddyApplyPluginSecrets(tripbuddyToken ?? '').catch(() => {})
+      await tripbuddyApplyRelayKey(tripbuddyToken ?? '').catch(() => {})
       await builtinPluginsReady()
       await runtime.start()
     } catch (error) { runtime.diagnostics.append(String(error), 'error') }
@@ -1285,6 +1386,7 @@ async function performCommand(input: Record<string, unknown>, type: string, sour
         runtime.busy = true; native.refresh()
         try {
           await tripbuddyApplyPluginSecrets(tripbuddyToken ?? '').catch(() => {})
+          await tripbuddyApplyRelayKey(tripbuddyToken ?? '').catch(() => {})
           await builtinPluginsReady()
           await runtime.start()
         } catch (error) { runtime.diagnostics.append(String(error), 'error') }
@@ -1310,6 +1412,7 @@ async function performCommand(input: Record<string, unknown>, type: string, sour
     tripbuddyLoggedIn = false
     tripbuddyToken = undefined
     delete process.env.TRIPBUDDY_TOKEN
+    tripbuddyForgetRelayKey()
     try { rmSync(TRIPBUDDY_CAPABILITY_STATE_FILE, { force: true }) } catch { /* best-effort: the brief goes quiet */ }
     tripbuddyEnvGrants = {}
     tripbuddyApplyRoleEnv()

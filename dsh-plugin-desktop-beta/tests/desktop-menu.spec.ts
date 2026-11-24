@@ -18,7 +18,7 @@ it('keeps the tray menu to the traveler-facing commands in their original order'
   expect(menu.filter(item => item.type !== 'separator').map(item => item.label)).toEqual([
     '打开 TripBuddy', '重新加载界面', '重启应用', '设置…', '退出应用',
   ])
-  ;(menu[0].click as () => void)()
+  ;(menu[0]!.click as () => void)()
   expect(show).toHaveBeenCalledOnce()
   expect(run).not.toHaveBeenCalled()
   ;(menu.find(item => item.label === '重新加载界面')!.click as () => void)()
@@ -37,11 +37,11 @@ it('leads the application menu with About because the window has no tray to open
   const run = vi.fn()
   const show = vi.fn()
   const menu = desktopMenu(state, 'en', show, run, 'application')
-  expect(menu[0].label).toBe('About TripBuddy')
-  ;(menu[0].click as () => void)()
+  expect(menu[0]!.label).toBe('About TripBuddy')
+  ;(menu[0]!.click as () => void)()
   expect(run).toHaveBeenCalledWith({ type: 'about' })
   expect(show).not.toHaveBeenCalled()
-  expect(desktopMenu(state, 'zh-CN', show, run, 'application')[0].label).toBe('关于 TripBuddy')
+  expect(desktopMenu(state, 'zh-CN', show, run, 'application')[0]!.label).toBe('关于 TripBuddy')
 })
 
 it('disables busy commands, keeps quit and settings, and only advertises updates on supported platforms', () => {
