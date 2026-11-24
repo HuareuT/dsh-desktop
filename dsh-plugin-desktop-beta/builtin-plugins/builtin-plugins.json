@@ -1,8 +1,8 @@
 [
   {
-    "file": "tb-plugin-trip-account-0.3.18.tgz",
-    "version": "0.3.18",
-    "name": "tb-plugin-trip-account"
+    "name": "tb-plugin-trip-account",
+    "version": "0.3.19",
+    "file": "tb-plugin-trip-account-0.3.19.tgz"
   },
   {
     "file": "tb-plugin-trip-store-0.7.6.tgz",
