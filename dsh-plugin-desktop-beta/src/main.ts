@@ -546,13 +546,19 @@ async function ensureBuiltinPlugins(): Promise<void> {
   // The profile lives at <home>/profiles/<name>, the cache at <home>/builtin-cache:
   // two levels up from the profile directory, and home-relative so a moved home keeps working.
   const specOf = (file: string): string => `file:../../builtin-cache/${file}`
+  const isBuiltinSpec = (spec: unknown): boolean => typeof spec === 'string' && spec.includes('/builtin-cache/')
   const wanted = new Set(entries.map(entry => entry.name))
-  const drift = entries.some(entry => dependencies[entry.name] !== specOf(entry.file) || !bundles.includes(entry.name))
-    || Object.entries(dependencies).some(([dep, spec]) => typeof spec === 'string' && spec.includes('/builtin-cache/') && !wanted.has(dep))
-  if (!drift) return
-  runtime.diagnostics.append(`TripBuddy builtin: syncing ${String(entries.length)} built-in plugin(s) into profile ${active}`, 'info')
+  // Built-ins are only a first-install seed: once a plugin is installed — bundled or from the
+  // plugin market — it is never re-pointed at the bundled tarball. Otherwise every market
+  // update of a built-in (the account plugin, say) would be rolled back on the next launch,
+  // and shipping a UI change would require cutting a new desktop installer instead of
+  // publishing the plugin.
+  const missing = entries.filter(entry => dependencies[entry.name] === undefined || !bundles.includes(entry.name))
+  const stale = Object.entries(dependencies).filter(([dep, spec]) => isBuiltinSpec(spec) && !wanted.has(dep))
+  if (missing.length === 0 && stale.length === 0) return
+  runtime.diagnostics.append(`TripBuddy builtin: seeding ${String(missing.length)} built-in plugin(s) into profile ${active}`, 'info')
   try { mkdirSync(BUILTIN_CACHE_DIR, { recursive: true }) } catch (error) { runtime.diagnostics.append(`TripBuddy builtin: cache directory unavailable: ${String(error)}`, 'warn'); return }
-  for (const entry of entries) {
+  for (const entry of missing) {
     try {
       copyFileSync(join(BUILTIN_PLUGINS_DIR, entry.file), join(BUILTIN_CACHE_DIR, entry.file))
       await runBuiltinPnpm(['add', specOf(entry.file)], profileDir, 180_000)
@@ -561,16 +567,14 @@ async function ensureBuiltinPlugins(): Promise<void> {
       writeFileSync(pkgPath, JSON.stringify(pkg, undefined, 2) + '\n')
     } catch (error) { runtime.diagnostics.append(`TripBuddy builtin: install ${entry.name} failed: ${String(error)}`, 'warn') }
   }
-  for (const [dep, spec] of Object.entries(dependencies)) {
-    if (typeof spec === 'string' && spec.includes('/builtin-cache/') && !wanted.has(dep)) {
-      try {
-        await runBuiltinPnpm(['remove', dep], profileDir, 120_000)
-        delete dependencies[dep]
-        const index = bundles.indexOf(dep)
-        if (index >= 0) bundles.splice(index, 1)
-        writeFileSync(pkgPath, JSON.stringify(pkg, undefined, 2) + '\n')
-      } catch (error) { runtime.diagnostics.append(`TripBuddy builtin: remove ${dep} failed: ${String(error)}`, 'warn') }
-    }
+  for (const [dep] of stale) {
+    try {
+      await runBuiltinPnpm(['remove', dep], profileDir, 120_000)
+      delete dependencies[dep]
+      const index = bundles.indexOf(dep)
+      if (index >= 0) bundles.splice(index, 1)
+      writeFileSync(pkgPath, JSON.stringify(pkg, undefined, 2) + '\n')
+    } catch (error) { runtime.diagnostics.append(`TripBuddy builtin: remove ${dep} failed: ${String(error)}`, 'warn') }
   }
 }
 
