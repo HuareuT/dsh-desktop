@@ -1117,6 +1117,43 @@ ipcMain.handle(IPC.updatesOpen, async event => {
   await performCommand({}, action, 'native')
 })
 
+/** Show a short-lived toast inside every app window. The model menu can be a separate surface, so
+ *  the confirmation has to be drawn by the window that stays on screen rather than by the caller. */
+async function tripbuddyModelToast(message: string): Promise<void> {
+  const script = `(() => {
+    const previous = document.getElementById('tripbuddy-toast')
+    if (previous) previous.remove()
+    if (!document.body) return
+    const node = document.createElement('div')
+    node.id = 'tripbuddy-toast'
+    node.textContent = ${JSON.stringify(message)}
+    Object.assign(node.style, {
+      position: 'fixed', left: '50%', bottom: '112px', transform: 'translateX(-50%)',
+      maxWidth: '420px', padding: '9px 15px', borderRadius: '10px',
+      background: 'rgba(17,24,39,0.92)', color: '#fff', fontSize: '13px',
+      lineHeight: '1.45', textAlign: 'center', zIndex: '2147483000',
+      pointerEvents: 'none', boxShadow: '0 8px 24px rgba(15,23,42,0.28)',
+      opacity: '1',
+    })
+    document.body.appendChild(node)
+    setTimeout(() => {
+      node.style.transition = 'opacity 0.26s ease'
+      node.style.opacity = '0'
+      setTimeout(() => node.remove(), 260)
+    }, 4000)
+    return node.isConnected && node.getBoundingClientRect().height > 0
+  })()`
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (window.isDestroyed()) continue
+    try {
+      const shown = await window.webContents.executeJavaScript(script, true)
+      runtime.diagnostics.append(`TripBuddy models: toast ${shown === true ? 'shown' : 'skipped'} in window ${String(window.id)}`, 'info')
+    } catch (error) {
+      runtime.diagnostics.append(`TripBuddy models: toast failed (${String(error)})`, 'warn')
+    }
+  }
+}
+
 /** Refresh the model menu from the gateway on demand. The written route is only read when the
  *  Host starts, so a changed catalog offers the ordinary restart instead of a live swap. */
 ipcMain.handle(IPC.modelsRefresh, async event => {
@@ -1124,11 +1161,14 @@ ipcMain.handle(IPC.modelsRefresh, async event => {
   if (!tripbuddyLoggedIn) return { ok: false, error: '请先登录 TripBuddy 账号' }
   const models = await tripbuddyRelayModels()
   if (models === undefined) {
-    // The caller turns this into a transient toast: nothing here needs a decision.
+    // Nothing to decide: report it in passing, keep the current configuration.
+    await tripbuddyModelToast('网关暂时不可用，模型配置保持不变，稍后再试')
     return { ok: false, error: '网关暂时不可用，模型配置保持不变，稍后再试' }
   }
   if (!tripbuddyEnsureModelRoute(models)) {
-    // Unchanged catalogs stay silent here too; the menu shows a light "已是最新" toast.
+    await tripbuddyModelToast(models.length > 0
+      ? `模型列表已是最新（${models.length} 个模型）`
+      : '中转站当前没有可用模型，请先在管理台开通渠道')
     return { ok: true, count: models.length, changed: false }
   }
   // The route file is read when the Host composes, so a changed catalog needs a Host
