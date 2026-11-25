@@ -1145,9 +1145,25 @@ ipcMain.handle(IPC.modelsRefresh, async event => {
     })
     return { ok: true, count: models.length, changed: false }
   }
-  // The route file changed under a running Host, so reuse the restart flow (with its confirm).
-  void performCommand({}, 'restart-app', 'native').catch(() => {})
-  return { ok: true, count: models.length, changed: true }
+  // The route file is read when the Host composes, so a changed catalog needs a Host
+  // restart. Restart the Host in place (same path re-login uses) instead of relaunching
+  // the whole application: the window stays open and only the Host drops for ~2s.
+  const apply = await dialog.showMessageBox({
+    type: 'question',
+    title: '模型列表',
+    message: `模型列表有更新（${models.length} 个模型）`,
+    detail: '应用新列表需要重启 Host（约 2 秒，窗口不会关闭），正在运行的任务会中断。选「稍后」则下次启动应用时生效。',
+    buttons: ['立即应用', '稍后'],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+  })
+  if (apply.response !== 0) return { ok: true, count: models.length, changed: true, applied: false }
+  runtime.busy = true; native.refresh()
+  try { await runtime.restart() } catch (error) { runtime.diagnostics.append(String(error), 'error') }
+  finally { runtime.busy = false; native.refresh() }
+  if (mainWindow && !mainWindow.isDestroyed()) void loadMainDocument(mainWindow, 'reload').catch(() => {})
+  return { ok: true, count: models.length, changed: true, applied: true }
 })
 
 function state(): DesktopState {
