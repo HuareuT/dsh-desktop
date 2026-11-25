@@ -55,6 +55,7 @@ import { NextUpdateInstaller } from './update-installer.ts'
 import { macUpdateArch } from './update-arch.ts'
 import { manualUpdateHint, releaseNotesUrl, updateAction, updateCheckSummary, updateLabel } from './update-state.ts'
 import { presentUpdate } from './update-presentation.ts'
+import { showNotice, type NoticeOptions } from './notice-dialog.ts'
 import { DESKTOP_SHUTDOWN_TIMEOUT_MS } from '../../dsh-plugin-desktop/src/shutdown.ts'
 import { isDesktopRendererStatus, NextRendererRecovery, type DesktopNavigationCause } from './renderer-recovery.ts'
 import { deElevateAtStartup, lowIntegrityAtStartup, windowsElevation } from './windows-elevation.ts'
@@ -1117,41 +1118,11 @@ ipcMain.handle(IPC.updatesOpen, async event => {
   await performCommand({}, action, 'native')
 })
 
-/** Show a short-lived toast inside every app window. The model menu can be a separate surface, so
- *  the confirmation has to be drawn by the window that stays on screen rather than by the caller. */
-async function tripbuddyToast(message: string): Promise<void> {
-  const script = `(() => {
-    const previous = document.getElementById('tripbuddy-toast')
-    if (previous) previous.remove()
-    if (!document.body) return
-    const node = document.createElement('div')
-    node.id = 'tripbuddy-toast'
-    node.textContent = ${JSON.stringify(message)}
-    Object.assign(node.style, {
-      position: 'fixed', left: '50%', bottom: '112px', transform: 'translateX(-50%)',
-      maxWidth: '420px', padding: '9px 15px', borderRadius: '10px',
-      background: 'rgba(17,24,39,0.92)', color: '#fff', fontSize: '13px',
-      lineHeight: '1.45', textAlign: 'center', zIndex: '2147483000',
-      pointerEvents: 'none', boxShadow: '0 8px 24px rgba(15,23,42,0.28)',
-      opacity: '1',
-    })
-    document.body.appendChild(node)
-    setTimeout(() => {
-      node.style.transition = 'opacity 0.26s ease'
-      node.style.opacity = '0'
-      setTimeout(() => node.remove(), 260)
-    }, 4000)
-    return node.isConnected && node.getBoundingClientRect().height > 0
-  })()`
-  for (const window of BrowserWindow.getAllWindows()) {
-    if (window.isDestroyed()) continue
-    try {
-      const shown = await window.webContents.executeJavaScript(script, true)
-      runtime.diagnostics.append(`TripBuddy toast: ${shown === true ? 'shown' : 'skipped'} in window ${String(window.id)}`, 'info')
-    } catch (error) {
-      runtime.diagnostics.append(`TripBuddy toast: failed (${String(error)})`, 'warn')
-    }
-  }
+/** Draw a notice inside the app window. The model menu can be a separate surface, so the
+ *  confirmation has to come from the window that stays on screen rather than from the caller. */
+async function tripbuddyNotice(options: NoticeOptions): Promise<number> {
+  if (!mainWindow || mainWindow.isDestroyed()) return -1
+  return await showNotice(mainWindow.webContents, options)
 }
 
 /** Refresh the model menu from the gateway on demand. The written route is only read when the
@@ -1162,29 +1133,27 @@ ipcMain.handle(IPC.modelsRefresh, async event => {
   const models = await tripbuddyRelayModels()
   if (models === undefined) {
     // Nothing to decide: report it in passing, keep the current configuration.
-    await tripbuddyToast('网关暂时不可用，模型配置保持不变，稍后再试')
+    await tripbuddyNotice({ title: '网关暂时不可用', body: '模型配置保持不变，稍后再试。' })
     return { ok: false, error: '网关暂时不可用，模型配置保持不变，稍后再试' }
   }
   if (!tripbuddyEnsureModelRoute(models)) {
-    await tripbuddyToast(models.length > 0
-      ? `模型列表已是最新（${models.length} 个模型）`
-      : '中转站当前没有可用模型，请先在管理台开通渠道')
+    if (models.length > 0) {
+      await tripbuddyNotice({ title: '模型列表已是最新', body: `当前 ${String(models.length)} 个模型。` })
+    } else {
+      await tripbuddyNotice({ title: '中转站当前没有可用模型', body: '请先在管理台开通至少一个渠道，然后重新刷新。' })
+    }
     return { ok: true, count: models.length, changed: false }
   }
   // The route file is read when the Host composes, so a changed catalog needs a Host
   // restart. Restart the Host in place (same path re-login uses) instead of relaunching
   // the whole application: the window stays open and only the Host drops for ~2s.
-  const apply = await dialog.showMessageBox({
-    type: 'question',
-    title: '模型列表',
-    message: `模型列表有更新（${models.length} 个模型）`,
-    detail: '应用新列表需要重启 Host（约 2 秒，窗口不会关闭），正在运行的任务会中断。选「稍后」则下次启动应用时生效。',
+  const apply = await tripbuddyNotice({
+    title: `模型列表有更新（${String(models.length)} 个模型）`,
+    body: '应用新列表需要重启 Host（约 2 秒，窗口不会关闭），正在运行的任务会中断。选「稍后」则下次启动应用时生效。',
     buttons: ['立即应用', '稍后'],
-    defaultId: 0,
     cancelId: 1,
-    noLink: true,
   })
-  if (apply.response !== 0) return { ok: true, count: models.length, changed: true, applied: false }
+  if (apply !== 0) return { ok: true, count: models.length, changed: true, applied: false }
   runtime.busy = true; native.refresh()
   try { await runtime.restart() } catch (error) { runtime.diagnostics.append(String(error), 'error') }
   finally { runtime.busy = false; native.refresh() }
@@ -1601,37 +1570,25 @@ async function promptAvailableUpdate(): Promise<void> {
   const snapshot = updates.snapshot()
   const manual = process.platform === 'linux'
   if (snapshot.phase !== 'available' || !snapshot.installable && !manual) return
-  const owner = raiseDialogOwner()
-  const options = {
-    type: 'info' as const,
-    title: 'TripBuddy',
-    message: updateLabel(snapshot, windowsLanguage),
+  const choice = await tripbuddyNotice({
+    title: updateLabel(snapshot, windowsLanguage),
+    body: manual ? manualUpdateHint(windowsLanguage) : t('下载完成后可一键安装并重启。', 'When the download finishes, choose Install and restart.'),
     buttons: [manual ? t('前往下载', 'Open download page') : t('下载更新', 'Download update'), t('稍后', 'Later')],
-    defaultId: 0,
     cancelId: 1,
-    detail: manual ? manualUpdateHint(windowsLanguage) : t('下载完成后可一键安装并重启。', 'When the download finishes, choose Install and restart.'),
-  }
-  const choice = await (owner === undefined ? dialog.showMessageBox(options) : dialog.showMessageBox(owner, options))
-  if (choice.response !== 0 || quitting) return
+  })
+  if (choice !== 0 || quitting) return
   if (manual) openUpdateDownload(snapshot.version)
   else if (!runtime.busy) void updates.download()
 }
-/** The application menu's About box. Windows has no system About panel, so the shell shows
- *  its own dialog, with the product name and the running version only. */
+/** The application menu's About box, drawn by the shell itself: the product name and the running
+ *  version, in the same card every other TripBuddy notice uses. */
 async function showAbout(): Promise<void> {
   if (quitting) return
-  const owner = raiseDialogOwner()
-  const options = {
-    type: 'info' as const,
+  await tripbuddyNotice({
     title: t('关于 TripBuddy', 'About TripBuddy'),
-    message: 'TripBuddy',
-    detail: t(`版本 V${app.getVersion()}`, `Version V${app.getVersion()}`),
+    body: t(`版本 V${app.getVersion()}`, `Version V${app.getVersion()}`),
     buttons: [t('确定', 'OK')],
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-  }
-  await (owner === undefined ? dialog.showMessageBox(options) : dialog.showMessageBox(owner, options))
+  })
 }
 
 async function openPath(path: string): Promise<void> { const error = await shell.openPath(path); if (error) throw new Error(error) }
@@ -1767,9 +1724,9 @@ async function performCommand(input: Record<string, unknown>, type: string, sour
         if (source !== 'native' || quitting) return
         const snapshot = updates.snapshot()
         if (snapshot.phase === 'available' && (snapshot.installable || process.platform === 'linux')) await promptAvailableUpdate()
-        // A plain "up to date" result is a passing remark, not a decision: keep the menu entry
-        // clickable and report the outcome in the window instead of a modal.
-        else await tripbuddyToast(updateCheckSummary(snapshot, windowsLanguage))
+        // A plain "up to date" result is not a decision, but the material outcome is worth a card:
+        // the menu entry keeps saying "check for updates" so it can always be clicked again.
+        else await tripbuddyNotice({ title: updateCheckSummary(snapshot, windowsLanguage), body: `当前版本：${version}` })
       }).catch(error => runtime.diagnostics.append(String(error), 'warn'))
     } else if (type === 'download-update') {
       if (process.platform === 'linux') openUpdateDownload(updates.snapshot().version)
