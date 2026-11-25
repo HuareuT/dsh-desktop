@@ -24,6 +24,15 @@
   # Desktop capability does not depend on the user's Profile name; the user patch layer
   # can still override this row, but the shipped default hides the market browser.
   disabled: true
+# TripBuddy has exactly one feedback path: the account menu's 意见反馈, which posts to our
+# backend and shows up in the web console's 意见管理. The stock surface (the ☰ 「反馈」 entry,
+# the Like/Dislike strip and the typed `/feedback` command) only appends a `feedback/record`
+# event to the local session log — no upload, nothing an operator can read — so offering it
+# would collect remarks nobody ever sees.
+- id: ui-message-feedback
+  disabled: true
+- id: command-feedback
+  disabled: true
 - id: ui-settings-plugins
   disabled: true
 - id: ui-settings-plugin-inventory
