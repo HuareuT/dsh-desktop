@@ -870,6 +870,9 @@ function tripbuddyEnsureModelRoute(models?: readonly TripBuddyRelayModel[]): boo
     const patchFile = join(profileDir, 'cordis.patch.yml')
     const text = existsSync(patchFile) ? readFileSync(patchFile, 'utf8') : ''
     const kept: string[] = []
+    // Top-level comments directly above an entry belong to that entry, so they wait here until
+    // the next header says whether the block is ours; ours takes them with it.
+    let pending: string[] = []
     let removed = 0
     let skip = false
     for (const line of text.split('\n')) {
@@ -877,12 +880,23 @@ function tripbuddyEnsureModelRoute(models?: readonly TripBuddyRelayModel[]): boo
       if (/^-\s/.test(line)) {
         const header = /^- id:\s*([A-Za-z0-9._-]+)\s*$/.exec(line)
         const owned = header !== null && (RELAY_MODEL_ROUTE_IDS as readonly string[]).includes(header[1] ?? '')
-        skip = owned
-        if (owned) { removed += 1; continue }
+        if (owned) {
+          pending = []
+          removed += 1
+          skip = true
+          continue
+        }
+        kept.push(...pending, line)
+        pending = []
+        skip = false
+        continue
       }
       if (skip) continue
-      kept.push(line)
+      if (line.startsWith('#')) { pending.push(line); continue }
+      kept.push(...pending, line)
+      pending = []
     }
+    kept.push(...pending)
     while (kept.length > 0 && kept[kept.length - 1] === '') kept.pop()
     const next = [...kept, ...route].join('\n') + '\n'
     if (next === text) return false
@@ -1101,6 +1115,39 @@ ipcMain.handle(IPC.updatesOpen, async event => {
   const action = updateAction(updates.snapshot())
   if (action === undefined) return
   await performCommand({}, action, 'native')
+})
+
+/** Refresh the model menu from the gateway on demand. The written route is only read when the
+ *  Host starts, so a changed catalog offers the ordinary restart instead of a live swap. */
+ipcMain.handle(IPC.modelsRefresh, async event => {
+  assertSender(event, mainWindow, APP_URL)
+  if (!tripbuddyLoggedIn) return { ok: false, error: '请先登录 TripBuddy 账号' }
+  const models = await tripbuddyRelayModels()
+  if (models === undefined) {
+    void dialog.showMessageBox({
+      type: 'warning',
+      title: '模型列表',
+      message: '无法从中转站读取模型列表',
+      detail: '网关暂时不可用，当前模型配置保持不变，稍后再点一次刷新。',
+      buttons: ['确定'],
+      noLink: true,
+    })
+    return { ok: false, error: '网关暂时不可用' }
+  }
+  if (!tripbuddyEnsureModelRoute(models)) {
+    void dialog.showMessageBox({
+      type: 'info',
+      title: '模型列表',
+      message: `模型列表已是最新（${models.length} 个模型）`,
+      detail: models.length === 0 ? '中转站当前没有可用模型，需要先在管理台上开通渠道。' : undefined,
+      buttons: ['确定'],
+      noLink: true,
+    })
+    return { ok: true, count: models.length, changed: false }
+  }
+  // The route file changed under a running Host, so reuse the restart flow (with its confirm).
+  void performCommand({}, 'restart-app', 'native').catch(() => {})
+  return { ok: true, count: models.length, changed: true }
 })
 
 function state(): DesktopState {
@@ -2430,22 +2477,8 @@ async function main(): Promise<void> {
   void tripbuddyVerifyStoredSession().catch(() => {}).then(() => tripbuddyStartupChain())
   // Heartbeat: keeps the sliding window open and repairs an expired token in place.
   setInterval(() => { void tripbuddyKeepAlive().catch(() => {}) }, TRIPBUDDY_KEEPALIVE_MS).unref()
-// A channel can be added or removed in the relay while the app is open; refresh the
-// written catalog every ten minutes so the next launch already matches it.
-setInterval(() => {
-  void (async () => {
-    if (!tripbuddyLoggedIn || !tripbuddyHostStarted) return
-    const models = await tripbuddyRelayModels()
-    if (models === undefined) return
-    const changed = tripbuddyEnsureModelRoute(models)
-    if (changed && Notification.isSupported()) {
-      new Notification({
-        title: 'TripBuddy',
-        body: '模型列表已更新，重启应用后生效',
-      }).show()
-    }
-  })().catch(() => {})
-}, 10 * 60 * 1000).unref()
+  // The catalog is refreshed on login and on every cold start; the model menu also offers a
+  // manual refresh (IPC.modelsRefresh) instead of polling the gateway in the background.
   app.on('activate', openMain)
   app.on('window-all-closed', () => { if (process.platform !== 'darwin' && !native.available && !replacingWindow) app.quit() })
 }

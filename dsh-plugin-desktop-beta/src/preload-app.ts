@@ -54,7 +54,10 @@ if (location.protocol === 'dsh-app:' && location.hostname === 'app') {
       ipcRenderer.on(IPC.updatesPresentation, handle)
       return () => { ipcRenderer.off(IPC.updatesPresentation, handle) }
     },
-  } })
+  },
+  // The model menu renders a refresh affordance only when this bridge exists: it asks the shell to
+  // re-read the gateway catalog instead of the shell polling the gateway on a timer.
+  models: { refresh: (): Promise<{ ok: boolean; count?: number; changed?: boolean; error?: string }> => ipcRenderer.invoke(IPC.modelsRefresh) } })
   contextBridge.exposeInMainWorld('dshDesktopBoot', {
     ready: async () => {
       const boot = await ipcRenderer.invoke(IPC.boot)
