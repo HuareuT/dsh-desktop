@@ -12,7 +12,6 @@ export function updateLabel(state: NextUpdateState, language: string): string {
   const t = (zh: string, en: string) => language.toLowerCase().startsWith('zh') ? zh : en
   switch (state.phase) {
     case 'checking': return t('正在检查更新…', 'Checking for updates…')
-    case 'current': return t('已是最新版本', 'Up to date')
     case 'available': return t(`发现新版本 ${state.version}`, `Update available: ${state.version}`)
     case 'downloading': {
       const progress = state.total ? `${Math.min(100, Math.floor((state.received ?? 0) / state.total * 100))}%` : `${Math.floor((state.received ?? 0) / 1048576)} MB`
@@ -35,6 +34,16 @@ export function updateAction(state: NextUpdateState): 'check-updates' | 'downloa
   if (state.phase === 'available' || state.phase === 'error' && state.version && state.error !== 'service') return 'download-update'
   if (['idle', 'current', 'error'].includes(state.phase)) return 'check-updates'
   return undefined
+}
+
+/** Result of a check, for the transient notice. The menu entry keeps saying "check for updates" so it
+ *  stays clickable; this is what the user reads afterwards. */
+export function updateCheckSummary(state: NextUpdateState, language: string): string {
+  const t = (zh: string, en: string) => language.toLowerCase().startsWith('zh') ? zh : en
+  if (state.phase === 'current') return t('已是最新版本', 'Up to date')
+  if (state.phase === 'available') return t(`发现新版本 ${state.version}`, `Update available: ${state.version}`)
+  if (state.phase === 'checking') return t('正在检查更新…', 'Checking for updates…')
+  return updateLabel(state, language)
 }
 
 /** Linux has no in-app installer: an update is downloaded from its release page, which carries every package format. */

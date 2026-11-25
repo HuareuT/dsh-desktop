@@ -859,7 +859,7 @@ it('sends an available Linux update to its release page from the tray and Settin
     const sender = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
     expect(fixture.handlers.get('dsh-next:state')!(sender).updates).toEqual(snapshot)
     // A tray check that finds an update explains the manual update before it opens the release page.
-    fixture.trays[0].menu.find((item: any) => item.label === '已是最新版本').click()
+    fixture.trays[0].menu.find((item: any) => item.label === '检查更新').click()
     await vi.waitFor(() => expect(shell.openExternal).toHaveBeenCalledOnce())
     expect(check).toHaveBeenCalledOnce()
     expect(dialog.showMessageBox).toHaveBeenCalledOnce()

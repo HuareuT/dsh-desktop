@@ -53,7 +53,7 @@ import { NextUpdates } from './updates.ts'
 import { createArtifactRequest } from './update-transport.ts'
 import { NextUpdateInstaller } from './update-installer.ts'
 import { macUpdateArch } from './update-arch.ts'
-import { manualUpdateHint, releaseNotesUrl, updateAction, updateLabel } from './update-state.ts'
+import { manualUpdateHint, releaseNotesUrl, updateAction, updateCheckSummary, updateLabel } from './update-state.ts'
 import { presentUpdate } from './update-presentation.ts'
 import { DESKTOP_SHUTDOWN_TIMEOUT_MS } from '../../dsh-plugin-desktop/src/shutdown.ts'
 import { isDesktopRendererStatus, NextRendererRecovery, type DesktopNavigationCause } from './renderer-recovery.ts'
@@ -1119,7 +1119,7 @@ ipcMain.handle(IPC.updatesOpen, async event => {
 
 /** Show a short-lived toast inside every app window. The model menu can be a separate surface, so
  *  the confirmation has to be drawn by the window that stays on screen rather than by the caller. */
-async function tripbuddyModelToast(message: string): Promise<void> {
+async function tripbuddyToast(message: string): Promise<void> {
   const script = `(() => {
     const previous = document.getElementById('tripbuddy-toast')
     if (previous) previous.remove()
@@ -1147,9 +1147,9 @@ async function tripbuddyModelToast(message: string): Promise<void> {
     if (window.isDestroyed()) continue
     try {
       const shown = await window.webContents.executeJavaScript(script, true)
-      runtime.diagnostics.append(`TripBuddy models: toast ${shown === true ? 'shown' : 'skipped'} in window ${String(window.id)}`, 'info')
+      runtime.diagnostics.append(`TripBuddy toast: ${shown === true ? 'shown' : 'skipped'} in window ${String(window.id)}`, 'info')
     } catch (error) {
-      runtime.diagnostics.append(`TripBuddy models: toast failed (${String(error)})`, 'warn')
+      runtime.diagnostics.append(`TripBuddy toast: failed (${String(error)})`, 'warn')
     }
   }
 }
@@ -1162,11 +1162,11 @@ ipcMain.handle(IPC.modelsRefresh, async event => {
   const models = await tripbuddyRelayModels()
   if (models === undefined) {
     // Nothing to decide: report it in passing, keep the current configuration.
-    await tripbuddyModelToast('网关暂时不可用，模型配置保持不变，稍后再试')
+    await tripbuddyToast('网关暂时不可用，模型配置保持不变，稍后再试')
     return { ok: false, error: '网关暂时不可用，模型配置保持不变，稍后再试' }
   }
   if (!tripbuddyEnsureModelRoute(models)) {
-    await tripbuddyModelToast(models.length > 0
+    await tripbuddyToast(models.length > 0
       ? `模型列表已是最新（${models.length} 个模型）`
       : '中转站当前没有可用模型，请先在管理台开通渠道')
     return { ok: true, count: models.length, changed: false }
@@ -1767,11 +1767,9 @@ async function performCommand(input: Record<string, unknown>, type: string, sour
         if (source !== 'native' || quitting) return
         const snapshot = updates.snapshot()
         if (snapshot.phase === 'available' && (snapshot.installable || process.platform === 'linux')) await promptAvailableUpdate()
-        else {
-          const owner = raiseDialogOwner()
-          const options = { type: 'info' as const, title: 'TripBuddy', message: updateLabel(snapshot, windowsLanguage) }
-          await (owner === undefined ? dialog.showMessageBox(options) : dialog.showMessageBox(owner, options))
-        }
+        // A plain "up to date" result is a passing remark, not a decision: keep the menu entry
+        // clickable and report the outcome in the window instead of a modal.
+        else await tripbuddyToast(updateCheckSummary(snapshot, windowsLanguage))
       }).catch(error => runtime.diagnostics.append(String(error), 'warn'))
     } else if (type === 'download-update') {
       if (process.platform === 'linux') openUpdateDownload(updates.snapshot().version)

@@ -9,7 +9,7 @@ import { NextUpdateSettings } from '../src/client/updates.tsx'
 import { DEFAULT_PREFERENCES, type DesktopState } from '../src/desktop-contract.ts'
 import { NextUpdates, type NextUpdateOptions } from '../src/updates.ts'
 import { serveMacUpdate } from '../src/mac-update-feed.ts'
-import { releaseNotesUrl, updateAction, updateLabel, type NextUpdateState } from '../src/update-state.ts'
+import { releaseNotesUrl, updateAction, updateCheckSummary, updateLabel, type NextUpdateState } from '../src/update-state.ts'
 import type { UpdateRequest } from '../../dsh-plugin-desktop/src/update-checker.ts'
 import type { UpdateArtifactRequest } from '../../dsh-plugin-desktop/src/update-download.ts'
 
@@ -118,6 +118,13 @@ it('shows progress and an actionable downloaded state in both languages', () => 
   expect(updateLabel({ phase: 'downloading', installable: true, received: 2 * 1048576 }, 'en')).toContain('2 MB')
   expect(updateAction({ phase: 'preparing', installable: true })).toBeUndefined()
   expect(updateAction({ phase: 'ready', installable: true })).toBe('install-update')
+})
+it('keeps the menu entry saying "check" so it can always be clicked again', () => {
+  // `current` used to relabel the entry as "up to date", which read as a dead end after one click.
+  expect(updateLabel({ phase: 'current', installable: true }, 'zh-CN')).toBe('检查更新')
+  expect(updateLabel({ phase: 'current', installable: true }, 'en')).toBe('Check for updates')
+  expect(updateAction({ phase: 'current', installable: true })).toBe('check-updates')
+  expect(updateCheckSummary({ phase: 'current', installable: true }, 'zh-CN')).toBe('已是最新版本')
 })
 it('downloads a Next installer through the injected artifact transport', async () => {
   const cdn = 'https://cdn-lfs-cn-1.modelscope.cn/prod/lfs-objects/next.dmg'
