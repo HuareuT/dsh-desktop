@@ -305,38 +305,158 @@ const TRIPBUDDY_SESSION_FILE = join(home, '.tripbuddy-session.json')
  *  cold start that cannot reach the backend still composes the entitled plugins. */
 const TRIPBUDDY_GRANTS_FILE = join(home, '.tripbuddy-grants.json')
 let tripbuddySessionSnapshot: Record<string, unknown> | undefined
-type TripSession = { token: string; user: string }
+/** Keep-alive cadence: well inside the 12h sliding window, cheap enough to ignore. */
+const TRIPBUDDY_KEEPALIVE_MS = 30 * 60 * 1000
+type TripSession = { token: string; refreshToken?: string; user: string }
+const TRIPBUDDY_SESSION_FORMAT = 2
 async function tripbuddyRequest(path: string, init: RequestInit): Promise<{ status: number; body: Record<string, unknown> | null }> {
   const response = await fetch(`${TRIPBUDDY_AUTH_BASE}${path}`, { ...init, signal: AbortSignal.timeout(10_000) })
   let body: Record<string, unknown> | null = null
   try { body = await response.json() as Record<string, unknown> } catch { /* non-JSON error body */ }
   return { status: response.status, body }
 }
+function tripbuddySessionFrom(record: Record<string, unknown>): TripSession | undefined {
+  if (typeof record.token !== 'string' || record.token === '') return undefined
+  return {
+    token: record.token,
+    refreshToken: typeof record.refreshToken === 'string' && record.refreshToken !== '' ? record.refreshToken : undefined,
+    user: typeof record.user === 'string' ? record.user : '',
+  }
+}
+/**
+ * The access token is what every plugin request carries, so it is sealed with the OS
+ * keychain when possible: a backup of the home directory alone must not yield a working
+ * bearer token. Without a keychain (some Linux sessions, dev) we fall back to plaintext.
+ */
+function tripbuddyWriteSession(session: TripSession): void {
+  const plain = JSON.stringify({ ...session, v: TRIPBUDDY_SESSION_FORMAT })
+  const payload = safeStorage.isEncryptionAvailable()
+    ? JSON.stringify({ v: TRIPBUDDY_SESSION_FORMAT, sealed: safeStorage.encryptString(plain).toString('base64') })
+    : plain
+  try { writeFileSync(TRIPBUDDY_SESSION_FILE, payload, { mode: 0o600 }) } catch { /* best effort */ }
+}
+function tripbuddyReadSession(): TripSession | undefined {
+  let raw: string
+  try { raw = readFileSync(TRIPBUDDY_SESSION_FILE, 'utf8') } catch { return undefined }
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    if (typeof parsed.sealed === 'string') {
+      if (!safeStorage.isEncryptionAvailable()) return undefined
+      return tripbuddySessionFrom(JSON.parse(safeStorage.decryptString(Buffer.from(parsed.sealed, 'base64'))) as Record<string, unknown>)
+    }
+    // Plaintext written by a build before the keychain sealing landed.
+    return tripbuddySessionFrom(parsed)
+  } catch {
+    return undefined
+  }
+}
+function tripbuddyClearSession(): void {
+  try { rmSync(TRIPBUDDY_SESSION_FILE) } catch { /* already gone */ }
+}
+/** Apply a verified session to the shell: token env, grants, capability brief, model key. */
+async function tripbuddyApplyVerifiedSession(session: TripSession, body: Record<string, unknown>): Promise<void> {
+  tripbuddyLoggedIn = true
+  tripbuddyToken = session.token
+  // Host-side plugin guards (call-time entitlement checks) need the session
+  // token; the Host child inherits this shell's environment.
+  process.env.TRIPBUDDY_TOKEN = session.token
+  tripbuddyReadEnvGrants(body)
+  tripbuddyApplyRoleEnv()
+  tripbuddyRememberSession(body)
+  await tripbuddyApplyCapabilityBrief(body)
+  await tripbuddyApplyRelayKey(session.token)
+}
+/**
+ * Trade the stored refresh token for a fresh access token. Every successful redemption
+ * also replaces the refresh token on disk, so a copied file stops working as soon as the
+ * real client refreshes.
+ */
+async function tripbuddyRefreshStoredSession(session: TripSession): Promise<TripSession | undefined> {
+  if (session.refreshToken === undefined) return undefined
+  try {
+    const { status, body } = await tripbuddyRequest('/api/session/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: session.refreshToken }),
+    })
+    if (status !== 200 || body?.ok !== true || typeof body.token !== 'string' || typeof body.refreshToken !== 'string') return undefined
+    const next: TripSession = { token: body.token, refreshToken: body.refreshToken, user: session.user }
+    tripbuddyWriteSession(next)
+    return next
+  } catch {
+    return undefined
+  }
+}
 /** Boot-time check of a stored session token; fail-closed (unreachable server keeps the gate shut). */
 async function tripbuddyVerifyStoredSession(): Promise<void> {
   tripbuddyLoadSessionSnapshot()
-  let stored: TripSession | undefined
-  try { stored = JSON.parse(readFileSync(TRIPBUDDY_SESSION_FILE, 'utf8')) } catch { return }
-  if (!stored || typeof stored.token !== 'string') return
+  const stored = tripbuddyReadSession()
+  if (stored === undefined) return
+  let session = stored
   try {
-    const { status, body } = await tripbuddyRequest(`/api/verify?token=${encodeURIComponent(stored.token)}`, { method: 'GET' })
+    let { status, body } = await tripbuddyRequest(`/api/verify?token=${encodeURIComponent(session.token)}`, { method: 'GET' })
+    if (status === 401) {
+      // The access token lapsed (12h) — the refresh token is the whole point of this path.
+      const refreshed = await tripbuddyRefreshStoredSession(session)
+      if (refreshed !== undefined) {
+        session = refreshed
+        ;({ status, body } = await tripbuddyRequest(`/api/verify?token=${encodeURIComponent(session.token)}`, { method: 'GET' }))
+        runtime.diagnostics.append('Travel auth: access token refreshed from the stored refresh token', 'info')
+      } else {
+        // 30 days are gone (or the session was revoked): ask for a password, once.
+        tripbuddyClearSession()
+      }
+    }
     if (status === 200 && body?.ok === true) {
-      tripbuddyLoggedIn = true; tripbuddyToken = stored.token
-      // Host-side plugin guards (call-time entitlement checks) need the session
-      // token; the Host child inherits this shell's environment.
-      process.env.TRIPBUDDY_TOKEN = stored.token
-      tripbuddyReadEnvGrants(body)
-      tripbuddyApplyRoleEnv()
-      tripbuddyRememberSession(body)
-      await tripbuddyApplyCapabilityBrief(body)
-      await tripbuddyApplyRelayKey(stored.token)
+      await tripbuddyApplyVerifiedSession(session, body)
       // W16 trace: proves env grants were applied to this shell before Host composition.
       runtime.diagnostics.append(`Travel auth: stored session restored (env grants: ${Object.keys(tripbuddyEnvGrants).length})`, 'info')
-    }
-    else runtime.diagnostics.append('Travel auth: stored session rejected', 'info')
+    } else runtime.diagnostics.append('Travel auth: stored session rejected', 'info')
   } catch (error) {
     runtime.diagnostics.append(`Travel auth server unreachable during verify: ${String(error)}`, 'warn')
   }
+}
+/** The session is unusable: drop the file and ask for a password in the login window. */
+function tripbuddyEndSession(reason: string): void {
+  tripbuddyClearSession()
+  tripbuddyLoggedIn = false
+  tripbuddyToken = undefined
+  delete process.env.TRIPBUDDY_TOKEN
+  tripbuddyForgetRelayKey()
+  runtime.diagnostics.append(`Travel auth: ${reason}`, 'warn')
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide()
+  openControls('login')
+}
+/**
+ * 30-minute heartbeat. Besides keeping the sliding window open while the app sits idle,
+ * it is the only place that can notice an expired token *while* the app is running and
+ * repair it silently — otherwise every plugin call would start failing with 401.
+ */
+async function tripbuddyKeepAlive(): Promise<void> {
+  if (!tripbuddyLoggedIn || tripbuddyToken === undefined) return
+  let status: number
+  try {
+    ;({ status } = await tripbuddyRequest(`/api/verify?token=${encodeURIComponent(tripbuddyToken)}`, { method: 'GET' }))
+  } catch {
+    return // network hiccup: keep the session, the next beat retries
+  }
+  if (status === 200) return
+  if (status !== 401) return
+  const stored = tripbuddyReadSession()
+  const refreshed = stored === undefined ? undefined : await tripbuddyRefreshStoredSession(stored)
+  if (refreshed === undefined) {
+    tripbuddyEndSession('session expired and could not be refreshed')
+    return
+  }
+  const { status: after, body } = await tripbuddyRequest(`/api/verify?token=${encodeURIComponent(refreshed.token)}`, { method: 'GET' })
+  if (after !== 200 || body?.ok !== true) {
+    tripbuddyEndSession('refreshed session was rejected')
+    return
+  }
+  await tripbuddyApplyVerifiedSession(refreshed, body)
+  runtime.diagnostics.append('Travel auth: session refreshed in place', 'info')
+  // Renderer plugins receive the token through the URL, so reload with the new one.
+  if (mainWindow && !mainWindow.isDestroyed()) loadMainDocument(mainWindow, 'reload')
 }
 async function tripbuddyPerformLogin(username: string, password: string): Promise<void> {
   let result: Awaited<ReturnType<typeof tripbuddyRequest>>
@@ -349,8 +469,7 @@ async function tripbuddyPerformLogin(username: string, password: string): Promis
     const message = typeof result.body?.error === 'string' ? result.body.error : t('登录失败', 'Sign-in failed')
     throw new Error(message)
   }
-  const loginUsername = typeof result.body.user === 'object' && result.body.user !== null && typeof (result.body.user as Record<string, unknown>).username === 'string'
-    ? (result.body.user as Record<string, unknown>).username : username
+  const loginUsername: string = String((result.body.user as { username?: unknown } | null)?.username ?? username)
   tripbuddyToken = result.body.token
   process.env.TRIPBUDDY_TOKEN = result.body.token
   tripbuddyReadEnvGrants(result.body)
@@ -358,7 +477,11 @@ async function tripbuddyPerformLogin(username: string, password: string): Promis
   tripbuddyRememberSession(result.body)
   await tripbuddyApplyCapabilityBrief(result.body)
   await tripbuddyApplyRelayKey(result.body.token)
-  try { writeFileSync(TRIPBUDDY_SESSION_FILE, JSON.stringify({ token: result.body.token, user: loginUsername }, undefined, 2)) } catch { /* best effort */ }
+  tripbuddyWriteSession({
+    token: result.body.token,
+    refreshToken: typeof result.body.refreshToken === 'string' ? result.body.refreshToken : undefined,
+    user: loginUsername,
+  })
   runtime.diagnostics.append(`Travel auth: user ${username} signed in`, 'info')
 }
 /**
@@ -1486,7 +1609,21 @@ async function performCommand(input: Record<string, unknown>, type: string, sour
     return
   }
   if (type === 'trip-logout') {
-    try { rmSync(TRIPBUDDY_SESSION_FILE, { force: true }) } catch { /* best-effort local wipe */ }
+    // Revoke server-side first (so the refresh token cannot mint a new session), then
+    // wipe the local copy. Fire-and-forget: signing out must never hang on network.
+    const stored = tripbuddyReadSession()
+    if (tripbuddyToken !== undefined || stored?.refreshToken !== undefined) {
+      void fetch(`${TRIPBUDDY_AUTH_BASE}/api/logout`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(tripbuddyToken === undefined ? {} : { authorization: `Bearer ${tripbuddyToken}` }),
+        },
+        body: JSON.stringify({ refreshToken: stored?.refreshToken ?? '' }),
+        signal: AbortSignal.timeout(5_000),
+      }).catch(() => {})
+    }
+    tripbuddyClearSession()
     tripbuddyLoggedIn = false
     tripbuddyToken = undefined
     delete process.env.TRIPBUDDY_TOKEN
@@ -2277,6 +2414,8 @@ async function main(): Promise<void> {
   }
   // TripBuddy gate: verify a stored cloud session (fail-closed), then run the gated startup chain.
   void tripbuddyVerifyStoredSession().catch(() => {}).then(() => tripbuddyStartupChain())
+  // Heartbeat: keeps the sliding window open and repairs an expired token in place.
+  setInterval(() => { void tripbuddyKeepAlive().catch(() => {}) }, TRIPBUDDY_KEEPALIVE_MS).unref()
   app.on('activate', openMain)
   app.on('window-all-closed', () => { if (process.platform !== 'darwin' && !native.available && !replacingWindow) app.quit() })
 }
