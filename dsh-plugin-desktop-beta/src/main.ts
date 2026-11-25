@@ -1124,25 +1124,11 @@ ipcMain.handle(IPC.modelsRefresh, async event => {
   if (!tripbuddyLoggedIn) return { ok: false, error: '请先登录 TripBuddy 账号' }
   const models = await tripbuddyRelayModels()
   if (models === undefined) {
-    void dialog.showMessageBox({
-      type: 'warning',
-      title: '模型列表',
-      message: '无法从中转站读取模型列表',
-      detail: '网关暂时不可用，当前模型配置保持不变，稍后再点一次刷新。',
-      buttons: ['确定'],
-      noLink: true,
-    })
-    return { ok: false, error: '网关暂时不可用' }
+    // The caller turns this into a transient toast: nothing here needs a decision.
+    return { ok: false, error: '网关暂时不可用，模型配置保持不变，稍后再试' }
   }
   if (!tripbuddyEnsureModelRoute(models)) {
-    void dialog.showMessageBox({
-      type: 'info',
-      title: '模型列表',
-      message: `模型列表已是最新（${models.length} 个模型）`,
-      detail: models.length === 0 ? '中转站当前没有可用模型，需要先在管理台上开通渠道。' : undefined,
-      buttons: ['确定'],
-      noLink: true,
-    })
+    // Unchanged catalogs stay silent here too; the menu shows a light "已是最新" toast.
     return { ok: true, count: models.length, changed: false }
   }
   // The route file is read when the Host composes, so a changed catalog needs a Host

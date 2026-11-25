@@ -1927,8 +1927,8 @@
       "name": "@deepseek-ai/dsh-client-ui-model-selection",
       "version": "0.2.2-rc.1",
       "filename": "deepseek-ai-dsh-client-ui-model-selection-0.2.2-rc.1.tgz",
-      "size": 42412,
-      "sha256": "944524ae9da25082fede332a78350e93e5165f5fe02879de7834f9eed089c50a"
+      "size": 42872,
+      "sha256": "66c9bcd586de412f55460a1fe87673e4d31a4611ecc5033791a919c905686df9"
     },
     {
       "name": "@deepseek-ai/dsh-client-ui-open-in-app",
