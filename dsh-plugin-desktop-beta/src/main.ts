@@ -276,7 +276,6 @@ async function tripbuddyRelayModels(): Promise<TripBuddyRelayModel[] | undefined
     const ids = (payload.data ?? [])
       .map(entry => entry.id)
       .filter((id): id is string => typeof id === 'string' && id.length > 0)
-    if (ids.length === 0) return undefined
     runtime.diagnostics.append(`TripBuddy models: catalog from relay (${String(ids.length)} models)`, 'info')
     return ids.map(id => ({
       id,
@@ -817,6 +816,20 @@ const RELAY_MODEL_FALLBACK: readonly TripBuddyRelayModel[] = [
   { id: 'deepseek-reasoner', name: 'TripBuddy Reasoner', contextWindow: TRIPBUDDY_MODEL_CONTEXT, inputModalities: ['text'] },
 ]
 function relayModelRoute(models: readonly TripBuddyRelayModel[]): readonly string[] {
+  if (models.length === 0) {
+    return [
+      '# TripBuddy: the gateway currently serves no models (channel removed?), so the picker',
+      '# stays empty and a send fails with a plain "no model" instead of a 503 for a model',
+      '# that no longer exists.',
+      '- id: llm-deepseek',
+      '  config:',
+      `    baseURL: ${TRIPBUDDY_RELAY_BASE_URL}`,
+      `    apiKeyEnv: ${TRIPBUDDY_RELAY_KEY_VAR}`,
+      '    thinking: enabled',
+      '    reasoningEffort: high',
+      '    models: []',
+    ]
+  }
   const lines = [
     '# TripBuddy: models go through our gateway, so a call spends this account\'s relay',
     '# quota instead of a vendor key. The key never lands on disk: the shell parks it in the',
@@ -848,12 +861,12 @@ function relayModelRoute(models: readonly TripBuddyRelayModel[]): readonly strin
   )
   return lines
 }
-function tripbuddyEnsureModelRoute(models?: readonly TripBuddyRelayModel[]): void {
-  const route = relayModelRoute(models !== undefined && models.length > 0 ? models : RELAY_MODEL_FALLBACK)
+function tripbuddyEnsureModelRoute(models?: readonly TripBuddyRelayModel[]): boolean {
+  const route = relayModelRoute(models ?? RELAY_MODEL_FALLBACK)
   try {
     const active = tripbuddyActiveProfileName()
     const profileDir = join(home, 'profiles', active)
-    if (!existsSync(join(profileDir, 'package.json'))) return
+    if (!existsSync(join(profileDir, 'package.json'))) return false
     const patchFile = join(profileDir, 'cordis.patch.yml')
     const text = existsSync(patchFile) ? readFileSync(patchFile, 'utf8') : ''
     const kept: string[] = []
@@ -872,12 +885,13 @@ function tripbuddyEnsureModelRoute(models?: readonly TripBuddyRelayModel[]): voi
     }
     while (kept.length > 0 && kept[kept.length - 1] === '') kept.pop()
     const next = [...kept, ...route].join('\n') + '\n'
-    if (next !== text) {
-      writeFileSync(patchFile, next, 'utf8')
-      runtime.diagnostics.append(`TripBuddy models: route written to ${active} (${String(removed)} replaced)`, 'info')
-    }
+    if (next === text) return false
+    writeFileSync(patchFile, next, 'utf8')
+    runtime.diagnostics.append(`TripBuddy models: route written to ${active} (${String(removed)} replaced)`, 'info')
+    return true
   } catch (error) {
     runtime.diagnostics.append(`TripBuddy models: skipped (${error instanceof Error ? error.message : String(error)})`, 'warn')
+    return false
   }
 }
 
@@ -2416,6 +2430,22 @@ async function main(): Promise<void> {
   void tripbuddyVerifyStoredSession().catch(() => {}).then(() => tripbuddyStartupChain())
   // Heartbeat: keeps the sliding window open and repairs an expired token in place.
   setInterval(() => { void tripbuddyKeepAlive().catch(() => {}) }, TRIPBUDDY_KEEPALIVE_MS).unref()
+// A channel can be added or removed in the relay while the app is open; refresh the
+// written catalog every ten minutes so the next launch already matches it.
+setInterval(() => {
+  void (async () => {
+    if (!tripbuddyLoggedIn || !tripbuddyHostStarted) return
+    const models = await tripbuddyRelayModels()
+    if (models === undefined) return
+    const changed = tripbuddyEnsureModelRoute(models)
+    if (changed && Notification.isSupported()) {
+      new Notification({
+        title: 'TripBuddy',
+        body: '模型列表已更新，重启应用后生效',
+      }).show()
+    }
+  })().catch(() => {})
+}, 10 * 60 * 1000).unref()
   app.on('activate', openMain)
   app.on('window-all-closed', () => { if (process.platform !== 'darwin' && !native.available && !replacingWindow) app.quit() })
 }
