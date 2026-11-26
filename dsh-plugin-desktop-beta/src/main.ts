@@ -1130,6 +1130,13 @@ async function tripbuddyNotice(options: NoticeOptions): Promise<number> {
 ipcMain.handle(IPC.modelsRefresh, async event => {
   assertSender(event, mainWindow, APP_URL)
   if (!tripbuddyLoggedIn) return { ok: false, error: '请先登录 TripBuddy 账号' }
+  // A key that failed to arrive at login (the relay was briefly unavailable) would leave the
+  // menu empty until the app restarts. Refreshing is an explicit user action, so retry the key
+  // here before asking the catalog again.
+  if (!process.env[TRIPBUDDY_RELAY_KEY_VAR]) {
+    const stored = tripbuddyReadSession()
+    if (stored?.token) await tripbuddyApplyRelayKey(stored.token)
+  }
   const models = await tripbuddyRelayModels()
   if (models === undefined) {
     // Nothing to decide: report it in passing, keep the current configuration.
