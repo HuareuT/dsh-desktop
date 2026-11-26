@@ -1125,22 +1125,22 @@ async function tripbuddyNotice(options: NoticeOptions): Promise<number> {
   return await showNotice(mainWindow.webContents, options)
 }
 
-/** Refresh the model menu from the gateway on demand. The written route is only read when the
- *  Host starts, so a changed catalog offers the ordinary restart instead of a live swap. */
+/** Refresh the model menu on demand. The written route is only read when the Host starts, so a
+ *  changed catalog offers the ordinary restart instead of a live swap. */
 ipcMain.handle(IPC.modelsRefresh, async event => {
   assertSender(event, mainWindow, APP_URL)
   if (!tripbuddyLoggedIn) return { ok: false, error: '请先登录 TripBuddy 账号' }
   const models = await tripbuddyRelayModels()
   if (models === undefined) {
     // Nothing to decide: report it in passing, keep the current configuration.
-    await tripbuddyNotice({ title: '网关暂时不可用', body: '模型配置保持不变，稍后再试。' })
-    return { ok: false, error: '网关暂时不可用，模型配置保持不变，稍后再试' }
+    await tripbuddyNotice({ title: '模型服务暂时不可用', body: '模型配置保持不变，稍后再试。' })
+    return { ok: false, error: '模型服务暂时不可用，模型配置保持不变，稍后再试' }
   }
   if (!tripbuddyEnsureModelRoute(models)) {
     if (models.length > 0) {
       await tripbuddyNotice({ title: '模型列表已是最新', body: `当前 ${String(models.length)} 个模型。` })
     } else {
-      await tripbuddyNotice({ title: '中转站当前没有可用模型', body: '请先在管理台开通至少一个渠道，然后重新刷新。' })
+      await tripbuddyNotice({ title: '暂无可用模型', body: '模型服务暂时没有可用的模型，请稍后再试。' })
     }
     return { ok: true, count: models.length, changed: false }
   }
@@ -1149,7 +1149,7 @@ ipcMain.handle(IPC.modelsRefresh, async event => {
   // the whole application: the window stays open and only the Host drops for ~2s.
   const apply = await tripbuddyNotice({
     title: `模型列表有更新（${String(models.length)} 个模型）`,
-    body: '应用新列表需要重启 Host（约 2 秒，窗口不会关闭），正在运行的任务会中断。选「稍后」则下次启动应用时生效。',
+    body: '应用新列表需要重启后台服务（约 2 秒，窗口不会关闭），正在运行的任务会中断。选「稍后」则下次启动应用时生效。',
     buttons: ['立即应用', '稍后'],
     cancelId: 1,
   })

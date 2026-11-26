@@ -1927,8 +1927,8 @@
       "name": "@deepseek-ai/dsh-client-ui-model-selection",
       "version": "0.2.2-rc.1",
       "filename": "deepseek-ai-dsh-client-ui-model-selection-0.2.2-rc.1.tgz",
-      "size": 42411,
-      "sha256": "10ebd669ce1ed2ca07ca95a878b697dee695ed8509e4da0f1491135a36426220"
+      "size": 42442,
+      "sha256": "1a662a854ea5cc89334d54f114003c4c71a65738107c331c8e1f8c45973a568e"
     },
     {
       "name": "@deepseek-ai/dsh-client-ui-open-in-app",
@@ -2025,8 +2025,8 @@
       "name": "@deepseek-ai/dsh-client-ui-settings-models",
       "version": "0.2.2-rc.1",
       "filename": "deepseek-ai-dsh-client-ui-settings-models-0.2.2-rc.1.tgz",
-      "size": 114792,
-      "sha256": "973f302278f28046eb0279548918642eceba29a8c6c103fd910173599c5080eb"
+      "size": 114747,
+      "sha256": "a7a93c3d83c0fab0b8189ffd0142c3500874f911f7b1beda5b445b436d8d9c64"
     },
     {
       "name": "@deepseek-ai/dsh-client-ui-settings-plugin-inventory",

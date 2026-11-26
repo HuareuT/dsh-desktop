@@ -46,5 +46,5 @@ it('reports a failure when the renderer throws', async () => {
   const contents = {
     executeJavaScript: () => Promise.reject(new Error('renderer crashed')),
   } as unknown as WebContents
-  await expect(showNotice(contents, { title: '网关暂时不可用' })).resolves.toBe(-1)
+  await expect(showNotice(contents, { title: '模型服务暂时不可用' })).resolves.toBe(-1)
 })
