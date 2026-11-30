@@ -56,6 +56,7 @@ import { macUpdateArch } from './update-arch.ts'
 import { manualUpdateHint, releaseNotesUrl, updateAction, updateCheckSummary, updateLabel } from './update-state.ts'
 import { presentUpdate } from './update-presentation.ts'
 import { showNotice, type NoticeOptions } from './notice-dialog.ts'
+import { composeOverlay, readOverlay, writeOverlay } from './profile-overlay.ts'
 import { DESKTOP_SHUTDOWN_TIMEOUT_MS } from '../../dsh-plugin-desktop/src/shutdown.ts'
 import { isDesktopRendererStatus, NextRendererRecovery, type DesktopNavigationCause } from './renderer-recovery.ts'
 import { deElevateAtStartup, lowIntegrityAtStartup, windowsElevation } from './windows-elevation.ts'
@@ -745,8 +746,10 @@ function tripbuddyEnsureReleaseGates(): void {
     // still needs its stale gate lines pruned below.
     const patchFile = join(profileDir, 'cordis.patch.yml')
     const text = existsSync(patchFile) ? readFileSync(patchFile, 'utf8') : ''
-    const lines = text.split('\n')
-    if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
+    // Same rule as the model route: a layer that is not one block sequence is rebuilt, never
+    // extended, so a half-broken file cannot spread its damage into the gate entries.
+    const document = readOverlay(text)
+    const lines = document.shape === 'unsafe' ? [] : [...document.lines]
 
     // Desired gate for every installed plugin: id -> env variable.
     const wanted = new Map<string, string>()
@@ -788,8 +791,12 @@ function tripbuddyEnsureReleaseGates(): void {
       added += 1
     }
 
-    if (added > 0 || removed > 0) {
-      writeFileSync(patchFile, kept.join('\n') + '\n', 'utf8')
+    if (added > 0 || removed > 0 || document.shape === 'unsafe') {
+      const next = kept.length > 0 ? `${kept.join('\n')}\n` : '[]\n'
+      writeOverlay(patchFile, { text: next, removed, repaired: document.shape === 'unsafe' || document.droppedFlowRoot }, {
+        backup: document.shape === 'unsafe',
+        log: (message, level) => runtime.diagnostics.append(`TripBuddy gates: ${message}`, level),
+      })
       runtime.diagnostics.append(`TripBuddy gates: ${String(added)} added, ${String(removed)} removed in ${active}`, 'info')
     }
   } catch (error) {
@@ -870,39 +877,16 @@ function tripbuddyEnsureModelRoute(models?: readonly TripBuddyRelayModel[]): boo
     if (!existsSync(join(profileDir, 'package.json'))) return false
     const patchFile = join(profileDir, 'cordis.patch.yml')
     const text = existsSync(patchFile) ? readFileSync(patchFile, 'utf8') : ''
-    const kept: string[] = []
-    // Top-level comments directly above an entry belong to that entry, so they wait here until
-    // the next header says whether the block is ours; ours takes them with it.
-    let pending: string[] = []
-    let removed = 0
-    let skip = false
-    for (const line of text.split('\n')) {
-      // An entry header starts at column zero; its body is indented under it.
-      if (/^-\s/.test(line)) {
-        const header = /^- id:\s*([A-Za-z0-9._-]+)\s*$/.exec(line)
-        const owned = header !== null && (RELAY_MODEL_ROUTE_IDS as readonly string[]).includes(header[1] ?? '')
-        if (owned) {
-          pending = []
-          removed += 1
-          skip = true
-          continue
-        }
-        kept.push(...pending, line)
-        pending = []
-        skip = false
-        continue
-      }
-      if (skip) continue
-      if (line.startsWith('#')) { pending.push(line); continue }
-      kept.push(...pending, line)
-      pending = []
-    }
-    kept.push(...pending)
-    while (kept.length > 0 && kept[kept.length - 1] === '') kept.pop()
-    const next = [...kept, ...route].join('\n') + '\n'
-    if (next === text) return false
-    writeFileSync(patchFile, next, 'utf8')
-    runtime.diagnostics.append(`TripBuddy models: route written to ${active} (${String(removed)} replaced)`, 'info')
+    // Merge, never extend: a new Profile's layer is comments plus a lone `[]`, which is already a
+    // finished document. Appending entries to it produced the two-document file that stopped the
+    // Host from booting (beta 27), so the composer rebuilds the layer as one block sequence.
+    const composed = composeOverlay(text, RELAY_MODEL_ROUTE_IDS, route)
+    if (composed.text === text) return false
+    writeOverlay(patchFile, composed, {
+      backup: composed.repaired,
+      log: (message, level) => runtime.diagnostics.append(`TripBuddy models: ${message}`, level),
+    })
+    runtime.diagnostics.append(`TripBuddy models: route written to ${active} (${String(composed.removed)} replaced${composed.repaired ? ', layer rebuilt' : ''})`, 'info')
     return true
   } catch (error) {
     runtime.diagnostics.append(`TripBuddy models: skipped (${error instanceof Error ? error.message : String(error)})`, 'warn')
@@ -910,8 +894,40 @@ function tripbuddyEnsureModelRoute(models?: readonly TripBuddyRelayModel[]): boo
   }
 }
 
+/**
+ * Beta 27 could leave a Profile layer holding `[]` and our entries in one document, and the Host
+ * then refuses to boot on every start. Rebuild it before the Host is asked to read it, so an
+ * affected install comes back on the first start after this update instead of sitting on the
+ * recovery screen until somebody deletes a file by hand.
+ * @returns Whether the layer had to be rebuilt.
+ */
+function tripbuddyRepairOverlay(): boolean {
+  try {
+    const active = tripbuddyActiveProfileName()
+    const patchFile = join(home, 'profiles', active, 'cordis.patch.yml')
+    if (!existsSync(patchFile)) return false
+    const text = readFileSync(patchFile, 'utf8')
+    if (readOverlay(text).shape !== 'unsafe') return false
+    // Keep a route in place: the startup chain refreshes it from the catalog a moment later, but
+    // a comments-only file would read back as `null` rather than as the array a layer must be.
+    const composed = composeOverlay(text, RELAY_MODEL_ROUTE_IDS, relayModelRoute(RELAY_MODEL_FALLBACK))
+    writeOverlay(patchFile, composed, {
+      backup: true,
+      log: (message, level) => runtime.diagnostics.append(`TripBuddy overlay: ${message}`, level),
+    })
+    runtime.diagnostics.append(`TripBuddy overlay: rebuilt ${active} before the Host started (${String(composed.removed)} replaced)`, 'warn')
+    return true
+  } catch (error) {
+    runtime.diagnostics.append(`TripBuddy overlay: repair skipped (${error instanceof Error ? error.message : String(error)})`, 'warn')
+    return false
+  }
+}
+
 async function tripbuddyStartupChain(): Promise<void> {
-  if (runtime.recoveryMode) { openControls('recovery'); return }
+  // A layer beta 27 wrote as two documents stops the Host before it can even report; rebuild it
+  // first so this launch starts normally instead of stopping at the recovery screen again.
+  const layerRepaired = tripbuddyRepairOverlay()
+  if (runtime.recoveryMode && !layerRepaired) { openControls('recovery'); return }
   if (!tripbuddyLoggedIn) { openControls('login'); return }
   if (onboarding) { openControls('onboarding'); return }
   if (!tripbuddyHostStarted) {
