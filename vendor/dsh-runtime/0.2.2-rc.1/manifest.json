@@ -1843,8 +1843,8 @@
       "name": "@deepseek-ai/dsh-client-ui-conversation",
       "version": "0.2.2-rc.1",
       "filename": "deepseek-ai-dsh-client-ui-conversation-0.2.2-rc.1.tgz",
-      "size": 341185,
-      "sha256": "09ba44e7373728a9653d7fc411b8a38d3e3272c86da3ec5a80b48ed7a7fc82fb"
+      "size": 341182,
+      "sha256": "0902278c153fa5759dcbf1a421a276604db4503209ec2b64a5801e4c09b026f6"
     },
     {
       "name": "@deepseek-ai/dsh-client-ui-deliverables",
