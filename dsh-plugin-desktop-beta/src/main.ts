@@ -568,6 +568,15 @@ async function tripbuddyFetchCatalog(): Promise<TripCatalogItem[]> {
 }
 function tripbuddyComposeCapabilityState(body: Record<string, unknown>, catalog: TripCatalogItem[]): Record<string, unknown> {
   const list = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+  // Granted plugins whose build is not published (pending_test / testing). The release
+  // gate only opens them for the super admin, so for everyone else a restart cannot
+  // load them — the brief must say "waiting for the administrator", not "restart".
+  const meta = Array.isArray(body.plugin_meta) ? body.plugin_meta : []
+  const testing = meta
+    .filter((raw): raw is Record<string, unknown> => raw !== null && typeof raw === 'object')
+    .filter((row) => row.releaseState === 'testing' || row.releaseState === 'pending_test')
+    .map((row) => row.name)
+    .filter((name): name is string => typeof name === 'string')
   return {
     ok: true,
     updatedAt: new Date().toISOString(),
@@ -576,6 +585,7 @@ function tripbuddyComposeCapabilityState(body: Record<string, unknown>, catalog:
     plugins: list(body.plugins),
     disabled: list(body.disabled),
     loaded: list(body.loaded),
+    testing,
     catalog
   }
 }
