@@ -1639,6 +1639,12 @@ async function loadMainDocument(owner: BrowserWindow, cause: Exclude<DesktopNavi
   } finally {
     // A load that settles before its navigation starts must not claim the page's next navigation.
     if (pendingNavigation === pending) pendingNavigation = undefined
+    // The main window survives logins and reloads, and every loadURL() appends to the
+    // session history. Without this the browser back affordances (mouse XButton1,
+    // Alt+Left) can walk into a previous account's session URL, which still carries
+    // that account's access token. The app is a single document; nothing legitimate
+    // ever needs to go back.
+    try { owner.webContents.navigationHistory.clear() } catch { /* best-effort on older runtimes */ }
   }
 }
 
