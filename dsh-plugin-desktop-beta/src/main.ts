@@ -1151,6 +1151,120 @@ async function tripbuddyNotice(options: NoticeOptions): Promise<number> {
   return await showNotice(mainWindow.webContents, options)
 }
 
+/** Conversation-environment readiness, reported by the account plugin's live census
+ *  (GET /api/trip-account/environment): visible tool count plus the plugin fiber states. */
+interface TripbuddyEnvironmentSnapshot {
+  tools?: unknown
+  fibers?: { total?: unknown, active?: unknown, pending?: unknown, failed?: unknown }
+}
+
+/** The window opens as soon as the Host process is ready, but plugin fibers keep composing after
+ *  that and tools register one fiber at a time. A message sent in that gap reaches the model with
+ *  a partial tool list, and the user only learns about it from the "tools updated" line on the
+ *  NEXT turn. Poll the census and keep a small pill on screen until the environment settles. */
+let tripbuddyEnvironmentGeneration = 0
+
+function tripbuddyInvalidateEnvironmentWatch(): void {
+  tripbuddyEnvironmentGeneration += 1
+}
+
+async function tripbuddyEnvironmentPill(text: string, settled: boolean): Promise<void> {
+  const window = mainWindow
+  if (!window || window.isDestroyed()) return
+  const script = `(function(){
+    let node = document.getElementById('tripbuddy-env-pill')
+    if (${JSON.stringify(settled)}) {
+      if (node) {
+        if (${JSON.stringify(text)} === '') { node.remove(); return true }
+        node.textContent = ${JSON.stringify(text)}
+        node.style.opacity = '0'
+        setTimeout(function(){ var pill = document.getElementById('tripbuddy-env-pill'); pill && pill.remove() }, 600)
+      }
+      return true
+    }
+    if (node) { node.textContent = ${JSON.stringify(text)}; node.style.opacity = '1'; return true }
+    node = document.createElement('div')
+    node.id = 'tripbuddy-env-pill'
+    node.setAttribute('role', 'status')
+    node.textContent = ${JSON.stringify(text)}
+    node.style.cssText = 'position:fixed;left:50%;bottom:132px;transform:translateX(-50%);padding:8px 14px;border-radius:10px;background:rgba(17,24,39,0.92);color:#fff;font-size:12.5px;line-height:1.4;z-index:2147483000;pointer-events:none;transition:opacity 0.45s ease;white-space:nowrap'
+    document.body.appendChild(node)
+    return true
+  })()`
+  await window.webContents.executeJavaScript(script, true).catch(() => {})
+}
+
+async function tripbuddyProbeEnvironment(): Promise<TripbuddyEnvironmentSnapshot | undefined> {
+  const auth = runtime.auth
+  if (!runtime.backend.host || !auth) return undefined
+  try {
+    const request = new Request('dsh-app://app/api/trip-account/environment', { headers: { [NATIVE_ACCESS_HEADER]: auth.token } })
+    const response = await forwardWebRequest(request, auth.url, auth.cookie, auth.token)
+    if (response.status !== 200) {
+      runtime.diagnostics.append(`TripBuddy environment: probe returned ${String(response.status)}`, 'warn')
+      return undefined
+    }
+    try {
+      return await response.json() as TripbuddyEnvironmentSnapshot
+    } catch (error) {
+      runtime.diagnostics.append(`TripBuddy environment: probe json failed (${String(error)})`, 'warn')
+      return undefined
+    }
+  } catch { return undefined }
+}
+
+/** Start watching after the renderer mounts. Each new watch invalidates the previous one. */
+function tripbuddyWatchEnvironment(): void {
+  const generation = ++tripbuddyEnvironmentGeneration
+  const startedAt = Date.now()
+  let lastTools = -1
+  let stable = 0
+  const settle = (tools: number, reason: string): void => {
+    runtime.diagnostics.append(`TripBuddy environment: ready (${String(tools)} tools, ${reason}, ${String(Date.now() - startedAt)} ms)`, 'info')
+    const zh = windowsLanguage.toLowerCase().startsWith('zh')
+    void tripbuddyEnvironmentPill(zh ? `对话环境已就绪 · ${String(tools)} 个工具` : `Environment ready · ${String(tools)} tools`, true).catch(() => {})
+    if (generation === tripbuddyEnvironmentGeneration) tripbuddyEnvironmentGeneration += 1
+  }
+  const stop = (): void => {
+    if (generation === tripbuddyEnvironmentGeneration) tripbuddyEnvironmentGeneration += 1
+    void tripbuddyEnvironmentPill('', true).catch(() => {})
+  }
+  const poll = async (): Promise<void> => {
+    if (generation !== tripbuddyEnvironmentGeneration || quitting) { void tripbuddyEnvironmentPill('', true).catch(() => {}); return }
+    const window = mainWindow
+    if (!window || window.isDestroyed()) { stop(); return }
+    const elapsed = Date.now() - startedAt
+    if (elapsed > 40_000) { stop(); return }
+    if (!runtime.backend.host || !runtime.auth) { stop(); return }
+    const snapshot = await tripbuddyProbeEnvironment()
+    if (generation !== tripbuddyEnvironmentGeneration) return
+    if (snapshot === undefined) {
+      // The route appears once the account plugin's fiber composes; keep waiting for it.
+      setTimeout(() => { void poll() }, 400).unref?.()
+      return
+    }
+    const fibers = snapshot.fibers ?? {}
+    const pending = Number(fibers.pending ?? 0)
+    const total = Number(fibers.total ?? 0)
+    const tools = Number(snapshot.tools ?? 0)
+    // Fast path: every fiber settled. Slow path: some fiber never settles (say an MCP
+    // server still retrying without a token) — once the visible tool count has held
+    // steady for a few probes the environment is as ready as it will ever be.
+    stable = tools === lastTools ? stable + 1 : 0
+    lastTools = tools
+    if (total > 0 && (pending === 0 || (tools > 0 && stable >= 3))) {
+      settle(tools, pending === 0 ? `${String(total)} fibers settled` : `${String(pending)} fiber(s) still settling, tool count stable`)
+      return
+    }
+    const zh = windowsLanguage.toLowerCase().startsWith('zh')
+    await tripbuddyEnvironmentPill(zh
+      ? (tools > 0 ? `正在准备对话环境，已加载 ${String(tools)} 个工具…` : '正在准备对话环境…')
+      : (tools > 0 ? `Preparing the environment · ${String(tools)} tools loaded…` : 'Preparing the environment…'), false)
+    setTimeout(() => { void poll() }, 400).unref?.()
+  }
+  void poll()
+}
+
 /** Refresh the model menu on demand. The written route is only read when the Host starts, so a
  *  changed catalog offers the ordinary restart instead of a live swap. */
 ipcMain.handle(IPC.modelsRefresh, async event => {
@@ -1500,7 +1614,12 @@ function resetRendererRecovery(owner: BrowserWindow): void {
     reload: () => loadMainDocument(owner, 'recovery'),
     exhausted: detail => runtime.report(new Error(`Renderer recovery exhausted: ${detail}`), rendererHealthy ? 'renderer-runtime' : 'renderer-startup'),
     healthy: () => { rendererHealthy = true },
-    record: (event, fields) => runtime.diagnostics.record({ source: 'renderer', event, fields }),
+    record: (event, fields) => {
+      runtime.diagnostics.record({ source: 'renderer', event, fields })
+      // Every mounted main document starts a fresh readiness watch: plugin fibers compose
+      // after the window opens, and the census pill tells the user when chat is actually ready.
+      if (event === 'renderer.ready') tripbuddyWatchEnvironment()
+    },
   })
 }
 
