@@ -662,11 +662,32 @@ async function ensureBuiltinPlugins(): Promise<void> {
     runtime.diagnostics.append(`TripBuddy builtin: no manifest at ${BUILTIN_PLUGINS_DIR} (${String(error)})`, 'warn')
     return
   }
-  if (!Array.isArray(raw)) return
-  const entries = raw.filter((e): e is BuiltinManifestEntry => e !== null && typeof e === 'object'
-    && /^[a-z0-9][a-z0-9._-]{1,62}$/i.test(String((e as BuiltinManifestEntry).name))
-    && /^[\w.@-]+\.tgz$/i.test(String((e as BuiltinManifestEntry).file)))
-  if (entries.length === 0) return
+  if (!Array.isArray(raw) || raw.length === 0) return
+  // The manifest lists `{ name, version, file }`. A bare tarball name is accepted too, so a
+  // hand-edited manifest still installs something instead of silently shipping no built-ins.
+  const entryOf = (value: unknown): BuiltinManifestEntry | undefined => {
+    if (typeof value === 'string') {
+      const file = value.trim()
+      const match = /^([a-z0-9][a-z0-9._-]*?)-\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\.tgz$/i.exec(file)
+      const name = match?.[1] ?? ''
+      return name === '' ? undefined : { name, version: '', file }
+    }
+    if (value !== null && typeof value === 'object') {
+      const { name, version, file } = value as Partial<BuiltinManifestEntry>
+      if (typeof name !== 'string' || typeof file !== 'string') return undefined
+      return { name, version: typeof version === 'string' ? version : '', file }
+    }
+    return undefined
+  }
+  const entries = raw.map(entryOf).filter((e): e is BuiltinManifestEntry => e !== undefined
+    && /^[a-z0-9][a-z0-9._-]{1,62}$/i.test(e.name)
+    && /^[\w.@-]+\.tgz$/i.test(e.file))
+  // Nothing usable is a broken build, not an empty list: say so instead of starting without
+  // the app center and the account plugin and leaving the user to guess.
+  if (entries.length === 0) {
+    runtime.diagnostics.append(`TripBuddy builtin: manifest at ${BUILTIN_PLUGINS_DIR} lists ${String(raw.length)} entr${raw.length === 1 ? 'y' : 'ies'} but none is usable (expected { name, version, file })`, 'warn')
+    return
+  }
   let active = 'tb-profile'
   try { active = String(JSON.parse(readFileSync(join(home, 'desktop-next.json'), 'utf8')).active ?? active) } catch { /* fall back to default profile */ }
   if (!/^[a-z0-9][a-z0-9-]*$/i.test(active)) return

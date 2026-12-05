@@ -112,6 +112,8 @@ export interface MarketInstallationView {
   readonly removable: boolean
   /** Whether the Market may check for and install newer published versions through the official plugin manager. */
   readonly updatable: boolean
+  /** Set when the package is installed from a folder on this machine (a `link:` dependency): that folder is the developer's. */
+  readonly localSource?: string
   /** The official manager's error code when it cannot read or load the bundle. */
   readonly error?: string
 }

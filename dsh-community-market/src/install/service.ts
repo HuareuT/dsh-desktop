@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
-import { isAbsolute, resolve } from 'node:path'
+import { lstat, readFile, unlink } from 'node:fs/promises'
+import { isAbsolute, join, resolve } from 'node:path'
 import type {
   BundleInfo,
   ChangeResult,
@@ -100,6 +101,8 @@ export interface MarketUninstallPreview {
   readonly profileName: string
   readonly packageName: string
   readonly version?: string
+  /** Set when the package is installed from a folder on this machine, which an uninstall leaves as it is. */
+  readonly localSource?: string
   readonly displayName: string
   readonly expiresAt: string
 }
@@ -276,6 +279,18 @@ function safePackageName(value: unknown): value is string {
 
 function marketManagedPackage(value: string): boolean {
   return !BLOCKED_PRODUCT_PACKAGES.has(value)
+}
+
+/**
+ * Where a dependency spec points at a folder on this machine — a `link:` or `file:` directory — rather than at a
+ * registry, a hosted tarball or an archive. No package file owns such an install: the folder is the developer's.
+ */
+function localDependencyFolder(spec: unknown, profileDir: string): string | undefined {
+  if (typeof spec !== 'string') return undefined
+  const match = /^(?:link|file):(.+)$/i.exec(spec)
+  if (match === null || /\.(?:tgz|tar\.gz|tar|zip)$/i.test(match[1]!)) return undefined
+  const target = match[1]!
+  return isAbsolute(target) ? target : resolve(profileDir, target)
 }
 
 function candidateKey(sourceRecordId: string, itemId: string): string {
@@ -677,10 +692,65 @@ export class MarketInstallService {
     const bundles = await this.listBundles()
     operationSignal.throwIfAborted()
     const updates = this.versionedManager() !== undefined
+    const localFolders = await this.localDependencyFolders()
+    operationSignal.throwIfAborted()
     return bundles.flatMap(bundle => {
       const view = marketInstallationView(bundle, updates)
-      return view === undefined ? [] : [view]
+      if (view === undefined) return []
+      // A folder on this machine is behind the package: the Installed view words its actions differently.
+      const localSource = localFolders.get(bundle.name)
+      return [{ ...view, ...(localSource === undefined ? {} : { localSource }) }]
     })
+  }
+
+  /** Folders of the profile's locally installed dependencies, by package name. */
+  private async localDependencyFolders(): Promise<Map<string, string>> {
+    const profileDir = this.profile().dir
+    let manifest: unknown
+    try {
+      manifest = JSON.parse(await readFile(join(profileDir, 'package.json'), 'utf8'))
+    } catch {
+      return new Map()
+    }
+    const dependencies = (manifest as { dependencies?: unknown } | null)?.dependencies
+    if (typeof dependencies !== 'object' || dependencies === null) return new Map()
+    const folders = new Map<string, string>()
+    for (const [name, spec] of Object.entries(dependencies as Record<string, unknown>)) {
+      const folder = localDependencyFolder(spec, profileDir)
+      if (folder !== undefined && safePackageName(name)) folders.set(name, folder)
+    }
+    return folders
+  }
+
+  /**
+   * The profile's `node_modules` entry of a package when that entry is a link, as `link:` dependencies are on
+   * Windows (junctions).
+   */
+  private async linkedEntry(packageName: string): Promise<string | undefined> {
+    try {
+      const path = join(this.profile().dir, 'node_modules', packageName)
+      return (await lstat(path)).isSymbolicLink() ? path : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  /**
+   * Remove a leftover link itself and nothing it points at. pnpm drops the dependency but keeps the junction of a
+   * removed `link:` install in `node_modules`; installing the registry version over that junction empties the
+   * folder it points at, which is the developer's source tree. Only `unlink`: a recursive removal would follow it.
+   * @returns Whether no link is left.
+   */
+  private async detachLinkedEntry(packageName: string): Promise<boolean> {
+    const path = await this.linkedEntry(packageName)
+    if (path === undefined) return true
+    try {
+      await unlink(path)
+    } catch {
+      // Something still holds the link: say so instead of installing over it.
+      return await this.linkedEntry(packageName) === undefined
+    }
+    return true
   }
 
   /** Check one updatable community bundle for newer versions through the official manager's version listing. */
@@ -786,6 +856,14 @@ export class MarketInstallService {
         throw new MarketInstallError('verification-failed', 'The verified package name is invalid.')
       }
       await this.assertNotInstalled(packageName)
+      // A link left in `node_modules` — pnpm keeps the junction of a removed `link:` dependency — has to go before
+      // the registry version is installed over it, or that install empties the folder it points at.
+      if (!(await this.detachLinkedEntry(packageName))) {
+        throw new MarketInstallError(
+          'conflict',
+          'This plugin is still linked from a local folder that could not be unlinked. Restart the app and install it again.',
+        )
+      }
       if (this.candidates.get(candidate.key) !== candidate) {
         throw new MarketInstallError('not-available', 'The catalog source changed before installation.')
       }
@@ -836,6 +914,8 @@ export class MarketInstallService {
     const profile = this.profile()
     const bundle = await this.removableBundle(packageName)
     operationSignal.throwIfAborted()
+    const localSource = (await this.localDependencyFolders()).get(packageName)
+    operationSignal.throwIfAborted()
     const expiresAt = this.now() + this.intentTtlMs
     const token = this.issueIntent({
       kind: 'uninstall',
@@ -850,6 +930,7 @@ export class MarketInstallService {
       profileName: profile.name,
       packageName,
       ...(bundle.version === undefined ? {} : { version: bundle.version }),
+      ...(localSource === undefined ? {} : { localSource }),
       displayName: packageName,
       expiresAt: new Date(expiresAt).toISOString(),
     }
@@ -867,6 +948,8 @@ export class MarketInstallService {
         () => this.manager.removeBundle(intent.packageName),
         'The plugin could not be removed.',
       )
+      // pnpm removed the dependency but keeps its junction; take the link out so nothing installs over it later.
+      await this.detachLinkedEntry(intent.packageName)
       return { packageName: intent.packageName, application: result.application }
     })
   }
@@ -917,6 +1000,13 @@ export class MarketInstallService {
         throw new MarketInstallError('conflict', 'The installed version changed after preview. Check for updates again.')
       }
       operationSignal.throwIfAborted()
+      // Never replace a folder-linked install in one operation: see `detachLinkedEntry`.
+      if (!(await this.detachLinkedEntry(intent.packageName))) {
+        throw new MarketInstallError(
+          'conflict',
+          'This plugin is still linked from a local folder that could not be unlinked. Restart the app and update it again.',
+        )
+      }
       // The manager checks the target on the registry. With HMR it removes the installed version and installs the
       // target with the same selection, installing the removed version again when the target fails; without HMR it
       // installs over the running version for the next start.
