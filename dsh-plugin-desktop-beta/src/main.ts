@@ -298,6 +298,11 @@ function tripbuddyReadEnvGrants(body: Record<string, unknown> | null): void {
       if (typeof key === 'string' && /^TRIPBUDDY_ENABLE_[A-Z0-9_]{1,40}$/.test(key) && (value === '1' || value === '0')) out[key] = value
     }
   }
+  // The account's role rides along in the same map: the gate of a plugin that exists only
+  // on this machine lets administrators through (tripbuddyEnsureReleaseGates), and the
+  // role must leave with the grants when the account signs out.
+  const role = (body?.user as { role?: unknown } | null | undefined)?.role
+  if (typeof role === 'string' && /^[a-z_]{1,32}$/.test(role)) out.TRIPBUDDY_USER_ROLE = role
   tripbuddyEnvGrants = out
 }
 const TRIPBUDDY_AUTH_BASE = 'https://work.tipsmuseum.com'
@@ -733,11 +738,31 @@ function builtinPluginsReady(timeoutMs = 20_000): Promise<void> {
   ])
 }
 
+/** Gate line for a plugin the cloud serves: the server-side release_state switches an
+ *  already-installed build off (T27), and the backend maps the role's grant into the env. */
+function releaseGateCloud(env: string): string {
+  return `  disabled: !!js "process.env.${env} !== '1'"`
+}
+/** Gate line for a plugin that exists only on this machine: a `link:` / `file:` dependency
+ *  the creator mode installed and the cloud has never heard of. No release state and no
+ *  grant can exist for it, so the cloud gate would shut it for its own author at the next
+ *  start. Making plugins is an administrator's job (creator mode), so such a plugin is
+ *  composed for administrators only; every other account on this machine gets nothing. */
+function releaseGateLocal(env: string): string {
+  return `  disabled: !!js "process.env.${env} !== '1' && process.env.TRIPBUDDY_USER_ROLE !== 'super_admin' && process.env.TRIPBUDDY_USER_ROLE !== 'admin'"`
+}
+/** Either gate line, in the exact shape the two functions above write it. */
+const RELEASE_GATE_LINE = /^ {2}disabled: !!js "process\.env\.TRIPBUDDY_ENABLE_[A-Z0-9_]+ !== '1'(?: && process\.env\.TRIPBUDDY_USER_ROLE !== '[a-z_]+')*"$/m
+const RELEASE_GATE_HEADER = /^- id:\s*([A-Za-z0-9._-]+)\s*$/
+
 /** Plan A (T27): every market-installed plugin gets a compose-time gate line, so the
  *  server-side release_state really switches an already-installed build off:
  *    pending_test -> gate shut for everybody, testing -> only the super admin,
  *    released -> whoever the role grants (the backend maps that into env_grants).
- *  Built-ins ship with the app and are never gated here. Idempotent and cheap. */
+ *  A plugin installed from a local folder instead of the cloud gets the administrator
+ *  gate (releaseGateLocal). Built-ins ship with the app and are never gated here.
+ *  Idempotent and cheap: run before the first Host start and again on every sign-in,
+ *  because the gate is read when the Host composes for the account that just signed in. */
 function tripbuddyEnsureReleaseGates(): void {
   try {
     let active = TRIPBUDDY_PROFILE
@@ -750,9 +775,9 @@ function tripbuddyEnsureReleaseGates(): void {
     if (!existsSync(pkgFile)) return
     const pkg = JSON.parse(readFileSync(pkgFile, 'utf8')) as { dependencies?: Record<string, string> }
     const builtin = new Set(['tb-plugin-trip-account', 'tb-plugin-trip-store'])
-    const deps = Object.keys(pkg.dependencies ?? {})
-      .filter((name) => name.startsWith('tb-plugin-') && !builtin.has(name))
-    // No early return when deps is empty: a profile with every cloud plugin uninstalled
+    const specs = Object.entries(pkg.dependencies ?? {})
+      .filter(([name]) => name.startsWith('tb-plugin-') && !builtin.has(name))
+    // No early return when specs is empty: a profile with every cloud plugin uninstalled
     // still needs its stale gate lines pruned below.
     const patchFile = join(profileDir, 'cordis.patch.yml')
     const text = existsSync(patchFile) ? readFileSync(patchFile, 'utf8') : ''
@@ -761,9 +786,10 @@ function tripbuddyEnsureReleaseGates(): void {
     const document = readOverlay(text)
     const lines = document.shape === 'unsafe' ? [] : [...document.lines]
 
-    // Desired gate for every installed plugin: id -> env variable.
+    // Desired gate for every installed plugin: id -> the line that expresses it. A cloud
+    // build is an http(s) tarball; anything else (link:, file:) was installed from disk.
     const wanted = new Map<string, string>()
-    for (const dep of deps) {
+    for (const [dep, spec] of specs) {
       const env = 'TRIPBUDDY_ENABLE_' + dep.replace(/^tb-plugin-/, '').replace(/[^A-Za-z0-9]/g, '_').toUpperCase()
       let id = dep.replace(/^tb-plugin-/, '')
       const own = join(profileDir, 'node_modules', dep, 'cordis.patch.yml')
@@ -772,42 +798,52 @@ function tripbuddyEnsureReleaseGates(): void {
         const found = hit?.[1]
         if (found !== undefined) id = found
       }
-      wanted.set(id, env)
+      wanted.set(id, /^https?:\/\//i.test(spec) ? releaseGateCloud(env) : releaseGateLocal(env))
     }
 
-    // Drop gates whose plugin is gone. Without this an uninstalled plugin kept a stale
-    // `- id: x` line and the Host warned `patch: entry "x" not found` on every start.
-    // Only the exact two-line shape this function writes is touched.
+    // Drop gates whose plugin is gone, and rewrite the ones whose plugin changed hands (a
+    // local link replaced by the cloud build, or the other way round). Without the pruning
+    // an uninstalled plugin kept a stale `- id: x` line and the Host warned
+    // `patch: entry "x" not found` on every start. Only lines in the shape this function
+    // writes are touched; a hand-written entry for the same id is left alone.
     const kept: string[] = []
     let removed = 0
+    let switched = 0
     for (let index = 0; index < lines.length; index += 1) {
       const line = lines[index] ?? ''
-      const header = /^- id:\s*([A-Za-z0-9._-]+)\s*$/.exec(line)
-      const body = /^ {2}disabled: !!js "process\.env\.TRIPBUDDY_ENABLE_[A-Z0-9_]+ !== '1'"$/
-      const id = header?.[1]
-      if (id !== undefined && index + 1 < lines.length && body.test(lines[index + 1] ?? '') && !wanted.has(id)) {
-        index += 1
-        removed += 1
-        continue
+      const id = RELEASE_GATE_HEADER.exec(line)?.[1]
+      if (id !== undefined && RELEASE_GATE_LINE.test(lines[index + 1] ?? '')) {
+        const gate = wanted.get(id)
+        if (gate === undefined) {
+          index += 1
+          removed += 1
+          continue
+        }
+        if (gate !== lines[index + 1]) {
+          kept.push(line, gate)
+          index += 1
+          switched += 1
+          continue
+        }
       }
       kept.push(line)
     }
 
     let added = 0
-    for (const [id, env] of wanted) {
+    for (const [id, gate] of wanted) {
       const existing = new RegExp(`^- id:\\s*${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'm')
       if (existing.test(kept.join('\n'))) continue
-      kept.push(`- id: ${id}`, `  disabled: !!js "process.env.${env} !== '1'"`)
+      kept.push(`- id: ${id}`, gate)
       added += 1
     }
 
-    if (added > 0 || removed > 0 || document.shape === 'unsafe') {
+    if (added > 0 || removed > 0 || switched > 0 || document.shape === 'unsafe') {
       const next = kept.length > 0 ? `${kept.join('\n')}\n` : '[]\n'
       writeOverlay(patchFile, { text: next, removed, repaired: document.shape === 'unsafe' || document.droppedFlowRoot }, {
         backup: document.shape === 'unsafe',
         log: (message, level) => runtime.diagnostics.append(`TripBuddy gates: ${message}`, level),
       })
-      runtime.diagnostics.append(`TripBuddy gates: ${String(added)} added, ${String(removed)} removed in ${active}`, 'info')
+      runtime.diagnostics.append(`TripBuddy gates: ${String(added)} added, ${String(removed)} removed, ${String(switched)} switched in ${active}`, 'info')
     }
   } catch (error) {
     runtime.diagnostics.append(`TripBuddy gates: skipped (${error instanceof Error ? error.message : String(error)})`, 'warn')
@@ -1795,6 +1831,10 @@ async function performCommand(input: Record<string, unknown>, type: string, sour
       if (runtime.recoveryMode) { openControls('recovery'); return }
       if (onboarding) { openControls('onboarding'); return }
       shellWindow?.hide()
+      // Gates are read when the Host composes, for the account that just signed in: a
+      // plugin that is installed on this machine but not served by the cloud is composed
+      // for administrators only, so it has to be shut before anyone else's Host starts.
+      tripbuddyEnsureReleaseGates()
       if (!tripbuddyHostStarted) {
         tripbuddyHostStarted = true
         // The first sign-in is the moment the Host starts, and it installs the built-in
