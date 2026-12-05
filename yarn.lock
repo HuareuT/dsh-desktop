@@ -2610,10 +2610,10 @@ __metadata:
 
 "@deepseek-ai/dsh-client-ui-agent-preset@file:vendor/dsh-runtime/0.2.2-rc.1/deepseek-ai-dsh-client-ui-agent-preset-0.2.2-rc.1.tgz::locator=deepseek-harness-desktop%40workspace%3A.":
   version: 0.2.2-rc.1
-  resolution: "@deepseek-ai/dsh-client-ui-agent-preset@file:vendor/dsh-runtime/0.2.2-rc.1/deepseek-ai-dsh-client-ui-agent-preset-0.2.2-rc.1.tgz#vendor/dsh-runtime/0.2.2-rc.1/deepseek-ai-dsh-client-ui-agent-preset-0.2.2-rc.1.tgz::hash=5aeae6&locator=deepseek-harness-desktop%40workspace%3A."
+  resolution: "@deepseek-ai/dsh-client-ui-agent-preset@file:vendor/dsh-runtime/0.2.2-rc.1/deepseek-ai-dsh-client-ui-agent-preset-0.2.2-rc.1.tgz#vendor/dsh-runtime/0.2.2-rc.1/deepseek-ai-dsh-client-ui-agent-preset-0.2.2-rc.1.tgz::hash=aa3fca&locator=deepseek-harness-desktop%40workspace%3A."
   peerDependencies:
     "@deepseek-ai/cordis": ~4.1.0
-  checksum: 10c0/f609980d6ef0333d206b461bde9eb59dcabbeb7b8cb78ee6ab9a9a206fe22fa9b25d9fec8a5d82b1575bbcded5a77eef0b6cf4d7af83abdb5c5f3008b4b37585
+  checksum: 10c0/de3ce0fb1ae526197a4d41b22231c977ad740aad4f31f6a1d40876d664bc01e00c63ed6e4ec8cd75031d649f9c267fefbcf71f27625d66aa58398a16472a636e
   languageName: node
   linkType: hard
 
@@ -2733,12 +2733,12 @@ __metadata:
 
 "@deepseek-ai/dsh-client-ui-conversation@file:vendor/dsh-runtime/0.2.2-rc.1/deepseek-ai-dsh-client-ui-conversation-0.2.2-rc.1.tgz::locator=deepseek-harness-desktop%40workspace%3A.":
   version: 0.2.2-rc.1
-  resolution: "@deepseek-ai/dsh-client-ui-conversation@file:vendor/dsh-runtime/0.2.2-rc.1/deepseek-ai-dsh-client-ui-conversation-0.2.2-rc.1.tgz#vendor/dsh-runtime/0.2.2-rc.1/deepseek-ai-dsh-client-ui-conversation-0.2.2-rc.1.tgz::hash=61824d&locator=deepseek-harness-desktop%40workspace%3A."
+  resolution: "@deepseek-ai/dsh-client-ui-conversation@file:vendor/dsh-runtime/0.2.2-rc.1/deepseek-ai-dsh-client-ui-conversation-0.2.2-rc.1.tgz#vendor/dsh-runtime/0.2.2-rc.1/deepseek-ai-dsh-client-ui-conversation-0.2.2-rc.1.tgz::hash=a5b759&locator=deepseek-harness-desktop%40workspace%3A."
   dependencies:
     "@deepseek-ai/schemastery": "npm:~3.19.0"
   peerDependencies:
     "@deepseek-ai/cordis": ~4.1.0
-  checksum: 10c0/148b6dac16ebea2e20a4a3142b5bec16562d2b0f84e43c2aab57170382b6d825dad7ba79bcf401c0320e0a7be9dd11eebde81666ab6b2f1afcfbb46e7aa96dba
+  checksum: 10c0/abbad407f59ec6e268aadaeaaca7123b051edb8335997a5a637258d2d1cfe585c74d045309ab03f63cf43dd24caa0388f7d9e0bd6f1a4d8a7e04e8235126f1e4
   languageName: node
   linkType: hard
 
@@ -2755,12 +2755,12 @@ __metadata:
 
 "@deepseek-ai/dsh-client-ui-conversation@patch:@deepseek-ai/dsh-client-ui-conversation@file%3Avendor/dsh-runtime/0.2.2-rc.1/deepseek-ai-dsh-client-ui-conversation-0.2.2-rc.1.tgz#./patches/dsh-client-ui-conversation@0.2.2-rc.1.patch::locator=deepseek-harness-desktop%40workspace%3A.":
   version: 0.2.2-rc.1
-  resolution: "@deepseek-ai/dsh-client-ui-conversation@patch:@deepseek-ai/dsh-client-ui-conversation@file%3Avendor/dsh-runtime/0.2.2-rc.1/deepseek-ai-dsh-client-ui-conversation-0.2.2-rc.1.tgz%23vendor/dsh-runtime/0.2.2-rc.1/deepseek-ai-dsh-client-ui-conversation-0.2.2-rc.1.tgz%3A%3Ahash=61824d&locator=deepseek-harness-desktop%2540workspace%253A.#./patches/dsh-client-ui-conversation@0.2.2-rc.1.patch::version=0.2.2-rc.1&hash=d9cd21&locator=deepseek-harness-desktop%40workspace%3A."
+  resolution: "@deepseek-ai/dsh-client-ui-conversation@patch:@deepseek-ai/dsh-client-ui-conversation@file%3Avendor/dsh-runtime/0.2.2-rc.1/deepseek-ai-dsh-client-ui-conversation-0.2.2-rc.1.tgz%23vendor/dsh-runtime/0.2.2-rc.1/deepseek-ai-dsh-client-ui-conversation-0.2.2-rc.1.tgz%3A%3Ahash=a5b759&locator=deepseek-harness-desktop%2540workspace%253A.#./patches/dsh-client-ui-conversation@0.2.2-rc.1.patch::version=0.2.2-rc.1&hash=d9cd21&locator=deepseek-harness-desktop%40workspace%3A."
   dependencies:
     "@deepseek-ai/schemastery": "npm:~3.19.0"
   peerDependencies:
     "@deepseek-ai/cordis": ~4.1.0
-  checksum: 10c0/258332f0542da64733a8fc3cde6f784c12788f6f3a11c4ef2b1466f9f54f50dcedc6a9470105443698a35fcd338cf384852780acea68fe0fd0cc6f252c74afc8
+  checksum: 10c0/73df95f2b06068822a9211b0bf91af5d5cf8cc9eca2c7278c5d50e2b30b9873c489b102f1100598c4c80fab2d24af19f6036f51554c62939e01391505cae09c9
   languageName: node
   linkType: hard
 

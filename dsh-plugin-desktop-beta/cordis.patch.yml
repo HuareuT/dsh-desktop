@@ -37,8 +37,11 @@
   disabled: true
 - id: ui-settings-plugin-inventory
   disabled: true
+# The preset picker (standard vs creator mode) is enabled for admins only: the vendored
+# client is admin-gated at apply() and never mounts its settings section
+# (docs/creator-mode-plan.md). With `ui-settings.enabled: false` below, upstream hides
+# PTC and Minimal from its menu, so admins choose between 标准 and 创造模式.
 - id: ui-agent-preset
-  disabled: true
 - id: ui-settings
   name: '@deepseek-ai/dsh-client-ui-settings'
   config:

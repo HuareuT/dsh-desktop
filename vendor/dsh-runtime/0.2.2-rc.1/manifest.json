@@ -1108,8 +1108,8 @@
       "name": "@deepseek-ai/dsh-client-ui-agent-preset",
       "version": "0.2.2-rc.1",
       "filename": "deepseek-ai-dsh-client-ui-agent-preset-0.2.2-rc.1.tgz",
-      "size": 75104,
-      "sha256": "293928a5005ab4e00adf6afd2bc836699e2a8d001d7f32d7ff1724e8be377354"
+      "size": 73566,
+      "sha256": "7b35098f4a083e8c9d2144b09db12828864f5105cf57c959e5a8d3d2907c2389"
     },
     {
       "name": "@deepseek-ai/dsh-client-ui-cordis",
