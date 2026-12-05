@@ -1941,8 +1941,8 @@
       "name": "@deepseek-ai/dsh-client-ui-permission-presets",
       "version": "0.2.2-rc.1",
       "filename": "deepseek-ai-dsh-client-ui-permission-presets-0.2.2-rc.1.tgz",
-      "size": 27543,
-      "sha256": "655b4d8edd6f72f360881e157cff43ae3d78cdddadd4c52ce05eebd5f1f780e9"
+      "size": 27534,
+      "sha256": "ea48bdb65192fa8d1c058ac6500857d5fd0dea4969c33ca15172fb3efc2a19e2"
     },
     {
       "name": "@deepseek-ai/dsh-client-ui-plan",
