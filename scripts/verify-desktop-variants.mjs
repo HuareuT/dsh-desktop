@@ -88,6 +88,8 @@ const BETA_OWNED_FILES = [
   'src/update-installer.ts',
   'src/update-state.ts',
   'src/updates.ts',
+  'src/account-data.ts',
+  'tests/account-data.spec.ts',
   'tests/desktop-menu.spec.ts',
   'tests/main-lifecycle.spec.ts',
   'tests/notice-dialog.spec.ts',

@@ -57,6 +57,7 @@ import { manualUpdateHint, releaseNotesUrl, updateAction, updateCheckSummary, up
 import { presentUpdate } from './update-presentation.ts'
 import { showNotice, type NoticeOptions } from './notice-dialog.ts'
 import { composeOverlay, readOverlay, writeOverlay } from './profile-overlay.ts'
+import { ACCOUNT_DATA_IDS, accountDataOverlay, accountDirectoryName, claimLegacyAccountData } from './account-data.ts'
 import { DESKTOP_SHUTDOWN_TIMEOUT_MS } from '../../dsh-plugin-desktop/src/shutdown.ts'
 import { isDesktopRendererStatus, NextRendererRecovery, type DesktopNavigationCause } from './renderer-recovery.ts'
 import { deElevateAtStartup, lowIntegrityAtStartup, windowsElevation } from './windows-elevation.ts'
@@ -163,6 +164,8 @@ let tripbuddyHostStarted = false
  * Fail-closed: an old/missing backend leaves the map empty → all gates shut.
  * The host child inherits this shell's environment (createHost spreads process.env). */
 let tripbuddyEnvGrants: Record<string, string> = {}
+/** Directory under `<home>/accounts` that holds the signed-in account's conversations. */
+let tripbuddyAccountDirectory: string | undefined
 const tripbuddyAppliedEnvKeys = new Set<string>()
 function tripbuddyApplyRoleEnv(): void {
   for (const key of tripbuddyAppliedEnvKeys) delete process.env[key]
@@ -303,6 +306,14 @@ function tripbuddyReadEnvGrants(body: Record<string, unknown> | null): void {
   // role must leave with the grants when the account signs out.
   const role = (body?.user as { role?: unknown } | null | undefined)?.role
   if (typeof role === 'string' && /^[a-z_]{1,32}$/.test(role)) out.TRIPBUDDY_USER_ROLE = role
+  // The account's directory rides along too: the Host keeps conversations under it
+  // (tripbuddyEnsureAccountDataRoots), so they never show up under another account.
+  tripbuddyAccountDirectory = undefined
+  const username = (body?.user as { username?: unknown } | null | undefined)?.username
+  if (typeof username === 'string' && username !== '') {
+    tripbuddyAccountDirectory = accountDirectoryName(username)
+    out.TRIPBUDDY_USER = tripbuddyAccountDirectory
+  }
   tripbuddyEnvGrants = out
 }
 const TRIPBUDDY_AUTH_BASE = 'https://work.tipsmuseum.com'
@@ -990,6 +1001,39 @@ function tripbuddyRepairOverlay(): boolean {
   }
 }
 
+/** Point the Host's conversation and storage roots at the signed-in account's directory.
+ *  The roots are read when the Host composes, so this only has to be in place before it starts;
+ *  the account itself is carried by the environment and changes with every sign-in. */
+function tripbuddyEnsureAccountDataRoots(): void {
+  try {
+    const active = tripbuddyActiveProfileName()
+    const profileDir = join(home, 'profiles', active)
+    if (!existsSync(join(profileDir, 'package.json'))) return
+    const patchFile = join(profileDir, 'cordis.patch.yml')
+    const text = existsSync(patchFile) ? readFileSync(patchFile, 'utf8') : ''
+    const composed = composeOverlay(text, ACCOUNT_DATA_IDS, accountDataOverlay())
+    if (composed.text === text) return
+    writeOverlay(patchFile, composed, {
+      backup: composed.repaired,
+      log: (message, level) => runtime.diagnostics.append(`TripBuddy data: ${message}`, level),
+    })
+    runtime.diagnostics.append(`TripBuddy data: conversation roots follow the account in ${active} (${String(composed.removed)} replaced${composed.repaired ? ', layer rebuilt' : ''})`, 'info')
+  } catch (error) {
+    runtime.diagnostics.append(`TripBuddy data: roots skipped (${error instanceof Error ? error.message : String(error)})`, 'warn')
+  }
+}
+/** Hand the account what earlier versions kept in the shared roots. Before the first Host start
+ *  only: the Host holds these files open while it runs, and a later sign-in restarts the Host
+ *  rather than starting it. Safe Mode keeps its own disposable home and must not touch the real one. */
+function tripbuddyClaimLegacyData(): void {
+  const account = tripbuddyAccountDirectory
+  if (account === undefined || runtime.safeMode) return
+  const claim = claimLegacyAccountData(home, account)
+  if (claim.moved.length > 0) runtime.diagnostics.append(`TripBuddy data: moved ${String(claim.moved.length)} shared item(s) into accounts/${account} (${claim.moved.join(', ')})`, 'info')
+  if (claim.skipped.length > 0) runtime.diagnostics.append(`TripBuddy data: left ${String(claim.skipped.length)} shared item(s) in place, the account already has them (${claim.skipped.join(', ')})`, 'info')
+  if (!claim.claimed) runtime.diagnostics.append(`TripBuddy data: ${String(claim.pending.length)} shared item(s) are still open and move on the next start (${claim.pending.join(', ')})`, 'warn')
+}
+
 async function tripbuddyStartupChain(): Promise<void> {
   // A layer beta 27 wrote as two documents stops the Host before it can even report; rebuild it
   // first so this launch starts normally instead of stopping at the recovery screen again.
@@ -1000,6 +1044,8 @@ async function tripbuddyStartupChain(): Promise<void> {
   if (!tripbuddyHostStarted) {
     tripbuddyHostStarted = true
     tripbuddyEnsureReleaseGates()
+    tripbuddyEnsureAccountDataRoots()
+    tripbuddyClaimLegacyData()
     // The catalog needs the relay key, so the key comes first and the route follows it.
     try { await tripbuddyApplyRelayKey(tripbuddyToken ?? '').catch(() => {}) } catch {}
     tripbuddyEnsureModelRoute(await tripbuddyRelayModels())
@@ -1858,6 +1904,10 @@ async function performCommand(input: Record<string, unknown>, type: string, sour
       tripbuddyEnsureReleaseGates()
       if (!tripbuddyHostStarted) {
         tripbuddyHostStarted = true
+        // Conversations go to this account's directory; what earlier versions kept in the
+        // shared roots is handed over while no Host holds it open.
+        tripbuddyEnsureAccountDataRoots()
+        tripbuddyClaimLegacyData()
         // The first sign-in is the moment the Host starts, and it installs the built-in
         // plugins first: opening the window before that leaves the shell booting against a
         // Host that answers "Next Host is unavailable", and the renderer's short retry
@@ -1909,6 +1959,7 @@ async function performCommand(input: Record<string, unknown>, type: string, sour
     tripbuddyForgetRelayKey()
     try { rmSync(TRIPBUDDY_CAPABILITY_STATE_FILE, { force: true }) } catch { /* best-effort: the brief goes quiet */ }
     tripbuddyEnvGrants = {}
+    tripbuddyAccountDirectory = undefined
     tripbuddyApplyRoleEnv()
     runtime.diagnostics.append('Travel auth: user signed out', 'info')
     // The host stays alive for a fast next-login; that login restarts it whenever a
