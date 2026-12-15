@@ -472,6 +472,15 @@ async function tripbuddyKeepAlive(): Promise<void> {
   }
   await tripbuddyApplyVerifiedSession(refreshed, body)
   runtime.diagnostics.append('Travel auth: session refreshed in place', 'info')
+  // Host-side plugin guards read TRIPBUDDY_TOKEN from the environment the host child
+  // copied at spawn; the refresh above only reached this shell. Without a restart the
+  // guards keep verifying with the dead token and report every cloud plugin as
+  // unauthorized until the next app restart.
+  if (tripbuddyHostStarted) {
+    runtime.busy = true; native.refresh()
+    try { await runtime.restart() } catch (error) { runtime.diagnostics.append(String(error), 'error') }
+    finally { runtime.busy = false; native.refresh() }
+  }
   // Renderer plugins receive the token through the URL, so reload with the new one.
   if (mainWindow && !mainWindow.isDestroyed()) loadMainDocument(mainWindow, 'reload')
 }
