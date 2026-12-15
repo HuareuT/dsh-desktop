@@ -732,6 +732,16 @@ async function ensureBuiltinPlugins(): Promise<void> {
   for (const entry of installing) {
     try {
       copyFileSync(join(BUILTIN_PLUGINS_DIR, entry.file), join(BUILTIN_CACHE_DIR, entry.file))
+      // An already-declared spec whose cache file is gone (a version removed from the cache
+      // after an interrupted update) breaks every pnpm operation in this profile: pnpm
+      // re-resolves all direct dependencies and exits on the missing file, so this very
+      // refresh could never succeed and the profile stays stuck, taking every app-center
+      // install down with it. Re-point the spec at the tarball copied above before pnpm runs;
+      // the target always exists from here on, so a later failure leaves no dangling spec.
+      if (dependencies[entry.name] !== undefined && dependencies[entry.name] !== specOf(entry.file)) {
+        dependencies[entry.name] = specOf(entry.file)
+        writeFileSync(pkgPath, JSON.stringify(pkg, undefined, 2) + '\n')
+      }
       await runBuiltinPnpm(['add', specOf(entry.file)], profileDir, 180_000)
       dependencies[entry.name] = specOf(entry.file)
       if (!bundles.includes(entry.name)) bundles.push(entry.name)
